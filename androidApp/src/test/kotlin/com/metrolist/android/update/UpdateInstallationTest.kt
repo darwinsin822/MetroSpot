@@ -58,31 +58,31 @@ class UpdateInstallationTest {
             assertFalse(AppUpdateManager.install(context, AppUpdateState.Downloaded(release, file)))
             assertEquals(AppUpdateState.Available(release), AppUpdateManager.state.value)
             AppUpdateManager.download(context, release, crashRecovery = true)
-            assertEquals(AppUpdateState.UpToDate(0L), AppUpdateManager.state.value)
+            assertEquals(AppUpdateState.Error(UpdateFailure.NO_APK, release), AppUpdateManager.state.value)
         }
 
     @Test
     @Config(sdk = [27])
-    fun missingDownloadedPackageReturnsBlockedStateOnCheck() =
+    fun missingDownloadedPackageReturnsToAvailableOnCheck() =
         runBlocking {
             val context = RuntimeEnvironment.getApplication()
             val downloaded = stageVerifiedPackage(context)
             downloaded.file.delete()
 
-            assertEquals(null, AppUpdateManager.check(context, crashRecovery = true))
-            assertEquals(AppUpdateState.UpToDate(0L), AppUpdateManager.state.value)
+            assertEquals(downloaded.release, AppUpdateManager.check(context, crashRecovery = true))
+            assertEquals(AppUpdateState.Available(downloaded.release), AppUpdateManager.state.value)
         }
 
     @Test
     @Config(sdk = [27])
-    fun missingDownloadedPackageRemainsBlockedOnDownloadAttempt() =
+    fun missingDownloadedPackageDoesNotBlockAnotherDownloadAttempt() =
         runBlocking {
             val context = RuntimeEnvironment.getApplication()
             val downloaded = stageVerifiedPackage(context)
             downloaded.file.delete()
 
             AppUpdateManager.download(context, downloaded.release, crashRecovery = true)
-            assertEquals(AppUpdateState.UpToDate(0L), AppUpdateManager.state.value)
+            assertEquals(AppUpdateState.Error(UpdateFailure.NO_APK, downloaded.release), AppUpdateManager.state.value)
         }
 
     @Suppress("DEPRECATION")

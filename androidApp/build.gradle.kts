@@ -255,15 +255,15 @@ android {
         applicationId = "com.metrospot.music"
         minSdk = 24
         targetSdk = 37
-        versionCode = 156
+        versionCode = 157
         versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
 
         buildConfigField("Long", "DISCORD_APP_ID", "1447278780795064401L")
-        buildConfigField("Boolean", "UPDATER_ENABLED", "false")
-        buildConfigField("Boolean", "UPSTREAM_UPDATES_BLOCKED", "true")
+        buildConfigField("Boolean", "UPDATER_ENABLED", "true")
+        buildConfigField("Boolean", "UPSTREAM_UPDATES_BLOCKED", "false")
         buildConfigField("String", "BUNDLED_LANGUAGE_TAGS", "\"${bundledLanguageTags.joinToString(",")}\"")
     }
 

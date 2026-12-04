@@ -9,6 +9,7 @@ import org.junit.Test
 class AppUpdateManagerTest {
     @Test
     fun apkSelectionPicksTheUniversalApk() {
+        assertEquals("MetroSpot-release.apk", releaseWithAssets("MetroSpot-release.apk", "Metrolist.apk").apk?.name)
         assertEquals("Metrolist.apk", releaseWithAssets("Metrolist.apk", "metrolist-android-14.0.0-arm64-v8a.apk").apk?.name)
         assertEquals(
             "Metrolist.apk",

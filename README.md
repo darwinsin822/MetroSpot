@@ -44,7 +44,7 @@
 - **Música Local:** pestaña dedicada para explorar y reproducir archivos del dispositivo por canciones, álbumes, artistas y carpetas.
 - **Importación desde Spotify y Soundiiz:** descarga directa de playlists e integración de transferencia musical mediante Soundiiz.
 - **Experiencia completa sin anuncios:** diseño Material 3 Expressive en verde MetroSpot, ícono minimalista compatible con temas monocromáticos de Android 13+, letras sincronizadas con traducción/romanización, reconocimiento de canciones, Listen Together y Google Cast / DLNA.
-- **Build sanitizado y autónomo:** compilado desde base limpia con bloqueo interno de actualizaciones externas de Metrolist.
+- **Actualizaciones automáticas:** comprueba e instala nuevas versiones directamente desde tu repositorio oficial `darwinsin822/MetroSpot`, manteniendo bloqueadas las actualizaciones externas de Metrolist.
 
 ---
 
@@ -52,8 +52,8 @@
 
 Descarga el APK firmado oficial desde la sección de releases:
 
-- **[Descargar MetroSpot v14.0.2 APK](https://github.com/darwinsin822/MetroSpot/releases/latest)** (`Android 7.0+`)
-- **Paquete:** `com.metrospot.music` · **SHA-256 (`v14.0.2`):** `242a2a09e2207a68a6bc2ca81165419eb5a5edf5836ea512c09ffbc57238f75a`
+- **[Descargar MetroSpot v14.0.3 APK](https://github.com/darwinsin822/MetroSpot/releases/latest)** (`Android 7.0+`)
+- **Paquete:** `com.metrospot.music` · **SHA-256 (`v14.0.3`):** `369376510a4c954ba8b4b63016f60f893667ca638b85494e1bab940debbd52ee`
 
 ---
 

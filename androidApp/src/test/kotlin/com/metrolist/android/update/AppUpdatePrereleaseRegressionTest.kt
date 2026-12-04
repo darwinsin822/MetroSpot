@@ -46,9 +46,9 @@ class AppUpdatePrereleaseRegressionTest {
         }
 
     @Test
-    fun automaticUpdateBlocksEvenPublishedStableRelease() =
+    fun automaticUpdateAllowsPublishedStableRelease() =
         runTest {
-            assertNull(checkCachedRelease("v999.0.0", prerelease = false))
+            assertEquals("v999.0.0", checkCachedRelease("v999.0.0", prerelease = false)?.tagName)
         }
 
     private suspend fun checkCachedRelease(
@@ -62,6 +62,6 @@ class AppUpdatePrereleaseRegressionTest {
     }
 
     private companion object {
-        const val CACHE_SOURCE = "github-releases-metrolist-v1"
+        const val CACHE_SOURCE = "github-releases-metrospot-v1"
     }
 }
