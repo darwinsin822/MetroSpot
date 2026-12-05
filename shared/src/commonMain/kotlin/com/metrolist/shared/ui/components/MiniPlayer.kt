@@ -99,6 +99,8 @@ import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.design.expressive.components.ExpressiveMiniPlayer
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.theme.BrandTheme
+import com.metrolist.shared.ui.theme.brandGradientColors
 import com.metrolist.shared.ui.theme.getGradientColors
 import com.metrolist.shared.ui.theme.rememberArtworkSeedColor
 import com.metrolist.shared.ui.utils.artworkBlur
@@ -178,7 +180,15 @@ fun MiniPlayer(
     val baseSeedColor = MaterialTheme.colorScheme.primary
     val artworkSeedColor = if (useGradient && active) rememberArtworkSeedColor(song.thumbnail) else null
     val effectiveSeedColor = artworkSeedColor ?: baseSeedColor
-    val gradientColors = remember(effectiveSeedColor) { getGradientColors(effectiveSeedColor) }
+    val brandTheme = Settings.shared.brandTheme
+    val gradientColors =
+        remember(effectiveSeedColor, brandTheme) {
+            if (brandTheme != BrandTheme.METRO && !Settings.shared.dynamicTheme) {
+                brandGradientColors(brandTheme)
+            } else {
+                getGradientColors(effectiveSeedColor)
+            }
+        }
 
     val backgroundColor = if (useSolidBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
     val contentColor = if (useSolidBlack || useBlur || useGradient) Color.White else MaterialTheme.colorScheme.onSurface

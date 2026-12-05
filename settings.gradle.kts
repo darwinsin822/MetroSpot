@@ -40,6 +40,8 @@ dependencyResolutionManagement {
                 includeGroup("com.github.nyxiereal.glyphmind")
                 includeGroup("com.github.MetrolistGroup.innertubex")
                 includeGroup("com.github.MetrolistGroup.quackjs")
+                includeGroup("com.github.TeamNewPipe")
+                includeGroup("com.github.liuyouwu1999")
             }
         }
         maven { setUrl("https://maven.aliyun.com/repository/public") }

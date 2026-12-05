@@ -342,6 +342,12 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
                     title = stringResource(Res.string.auto_download_saved_collections),
                     checked = settings.autoDownloadSavedCollections,
                 ) { enabled -> host.onSettingChanged(SettingsChangeEffect.AUTO_DOWNLOAD_SAVED_COLLECTIONS, enabled) }
+                switch(
+                    id = "cobaltDownloadsEnabled",
+                    title = stringResource(Res.string.cobalt_download_fallback),
+                    description = stringResource(Res.string.cobalt_download_fallback_description),
+                    checked = settings.cobaltDownloadsEnabled,
+                ) { settings.cobaltDownloadsEnabled = it }
             }
         }
         if (host.platform != SettingsPlatform.DESKTOP) {

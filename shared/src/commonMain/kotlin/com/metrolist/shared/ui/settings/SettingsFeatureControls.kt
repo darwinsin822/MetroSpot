@@ -84,6 +84,8 @@ import com.metrolist.shared.ui.components.sliders.PlaybackProgressSlider
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.theme.BrandTheme
+import com.metrolist.shared.ui.theme.brandPreviewColors
 import com.metrolist.shared.ui.theme.parseThemeSeedColor
 import com.metrolist.shared.ui.theme.themeColorScheme
 import org.jetbrains.compose.resources.stringResource
@@ -370,6 +372,52 @@ internal fun ThemeModePreview(
             ThemeMode.PURE_BLACK -> {
                 Box(Modifier.fillMaxSize().background(Color.Black))
             }
+        }
+    }
+}
+
+@Composable
+internal fun BrandThemePreview(
+    theme: BrandTheme,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(8.dp)
+    Row(modifier.width(72.dp).height(32.dp).clip(shape)) {
+        if (theme == BrandTheme.APPLE_MUSIC) {
+            val light = brandPreviewColors(BrandTheme.APPLE_MUSIC, isDark = false)
+            val dark = brandPreviewColors(BrandTheme.APPLE_MUSIC, isDark = true)
+            BrandThemeStripes(light, Modifier.weight(1f))
+            BrandThemeStripes(dark, Modifier.weight(1f))
+        } else {
+            val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            val colors =
+                if (theme == BrandTheme.METRO && Settings.shared.brandTheme == BrandTheme.METRO) {
+                    listOf(
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.surface,
+                        MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    brandPreviewColors(theme, isDark)
+                }
+            BrandThemeStripes(colors, Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun BrandThemeStripes(
+    colors: List<Color>,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxHeight()) {
+        colors.forEachIndexed { index, color ->
+            Box(
+                Modifier
+                    .weight(if (index == colors.lastIndex) 1.4f else 1f)
+                    .fillMaxHeight()
+                    .background(color),
+            )
         }
     }
 }

@@ -969,6 +969,26 @@
     <string name="appearance_title">Appearance</string>
     <!-- Translators: Option or section label for theme in the Appearance settings. -->
     <string name="appearance_theme">Theme</string>
+    <!-- Translators: Heading for the fixed brand color palettes in the Appearance settings. -->
+    <string name="appearance_brand_theme">Brand theme</string>
+    <!-- Translators: Supporting text beneath the brand theme selector. -->
+    <string name="appearance_brand_theme_description">Fixed color palettes inspired by other music apps. Metro keeps the current dynamic colors.</string>
+    <!-- Translators: Brand theme option that keeps the current Metro appearance. -->
+    <string name="brand_theme_metro">Metro</string>
+    <!-- Translators: Brand theme option with a Spotify-inspired color palette. No logo or trademark is used. -->
+    <string name="brand_theme_spotify">Spotify style</string>
+    <!-- Translators: Brand theme option with a Deezer-inspired color palette. No logo or trademark is used. -->
+    <string name="brand_theme_deezer">Deezer style</string>
+    <!-- Translators: Brand theme option with a Tidal-inspired color palette. No logo or trademark is used. -->
+    <string name="brand_theme_tidal">Tidal style</string>
+    <!-- Translators: Brand theme option with an Apple Music-inspired color palette. No logo or trademark is used. -->
+    <string name="brand_theme_apple_music">Apple Music style</string>
+    <!-- Translators: Supporting text shown when a fixed brand theme disables the dynamic color controls. -->
+    <string name="brand_theme_fixes_colors">The brand theme fixes the app colors. Material You, the seed color and the palette style apply only to Metro and keep their saved values.</string>
+    <!-- Translators: Explains that Spotify, Deezer and Tidal always stay dark even if another theme mode is selected. -->
+    <string name="brand_theme_dark_only_mode_description">This brand theme always uses dark mode; the selected mode applies again with Metro or Apple Music.</string>
+    <!-- Translators: Explains that artwork colors affect player/lyrics backgrounds, not the fixed brand color scheme. -->
+    <string name="brand_theme_artwork_colors_description">The brand palette stays fixed. When enabled, artwork colors tint player and lyrics gradients; otherwise the brand gradient is used.</string>
     <!-- Translators: Option or section label for style in the Appearance settings. -->
     <string name="appearance_style">Style</string>
     <!-- Translators: Option or section label for app icon in the Appearance settings. -->
@@ -5177,6 +5197,12 @@
     <string name="download_error_network">Connection failed. Check your connection and retry.</string>
     <string name="download_error_incomplete">YouTube did not provide the complete audio file. Try again later or use a different network.</string>
     <string name="download_error_generic">The download failed. Please retry.</string>
+    <!-- Translators: Enables the optional Cobalt engine as the final download fallback. Disabled by default. -->
+    <string name="cobalt_download_fallback">Allow Cobalt fallback</string>
+    <!-- Translators: Explains that this optional service receives the public YouTube URL and may process it externally. -->
+    <string name="cobalt_download_fallback_description">Optional final fallback. Sends the public video URL to the Cobalt service; disabled by default.</string>
+    <!-- Translators: Shows the name of the most recent download engine after a failed attempt. %1$s is the engine name. -->
+    <string name="download_last_engine">Last engine: %1$s</string>
     <string name="amazon_music_marketplace">Choose your Amazon Music marketplace</string>
     <string name="import_cancelled_partial">Import cancelled. Destination: %2$s. Tracks saved: at least %1$d. To continue, import again and choose this destination.</string>
     <string name="recognition_history_save_failed">This song could not be saved to recognition history.</string>

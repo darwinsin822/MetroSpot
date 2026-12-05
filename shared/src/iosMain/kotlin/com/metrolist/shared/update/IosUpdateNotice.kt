@@ -67,6 +67,7 @@ internal fun IosUpdateNotice() {
         seedColor = parseThemeSeedColor(Settings.shared.selectedThemeColor),
         darkTheme = Settings.shared.getCurrentThemeIsDark(),
         pureBlack = Settings.shared.isPureBlackTheme(),
+        brandTheme = Settings.shared.brandTheme,
     ) {
         AlertDialog(
             onDismissRequest = dismiss,

@@ -197,6 +197,7 @@ import com.metrolist.shared.ui.components.BottomSheet
 import com.metrolist.shared.ui.components.BottomSheetState
 import com.metrolist.shared.ui.components.COLLAPSED_ANCHOR
 import com.metrolist.shared.ui.components.CrossfadeArtwork
+import com.metrolist.shared.ui.components.CoverFlowArtwork
 import com.metrolist.shared.ui.components.EXPANDED_ANCHOR
 import com.metrolist.shared.ui.components.LiquidBackground
 import com.metrolist.shared.ui.components.LoadingScreen
@@ -228,7 +229,9 @@ import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.blockInput
+import com.metrolist.shared.ui.theme.BrandTheme
 import com.metrolist.shared.ui.theme.ComponentShapes
+import com.metrolist.shared.ui.theme.brandGradientColors
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.viewmodels.PlayerViewModel
@@ -723,7 +726,13 @@ fun PlayerScreen(
         }
     }
 
-    val gradientColors = if (currentSong?.displayThumbnail != null) uiState.gradientColors else emptyList()
+    val brandTheme = Settings.shared.brandTheme
+    val gradientColors =
+        if (brandTheme != BrandTheme.METRO && !Settings.shared.dynamicTheme) {
+            brandGradientColors(brandTheme)
+        } else {
+            if (currentSong?.displayThumbnail != null) uiState.gradientColors else emptyList()
+        }
 
     // Show video throughout visible sheet motion so reopening does not briefly expose static artwork.
     val shouldPresentMusicVideo =
@@ -1802,9 +1811,9 @@ fun PlayerScreen(
                                                                         ).aspectRatio(1f)
                                                                         .clip(albumArtShape),
                                                             ) {
-                                                                CrossfadeArtwork(
+                                                                CoverFlowArtwork(
                                                                     animate = LocalPlayerContentActive.current,
-                                                                    currentUrl = currentSong.displayThumbnail,
+                                                                    url = currentSong.displayThumbnail,
                                                                     nextUrl = crossfadeNextArtworkUrl,
                                                                     progress = artworkCrossfadeProgress,
                                                                     contentDescription = stringResource(Res.string.album_art),

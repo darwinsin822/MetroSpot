@@ -64,6 +64,7 @@ import com.metrolist.shared.generated.resources.download_error_incomplete
 import com.metrolist.shared.generated.resources.download_error_network
 import com.metrolist.shared.generated.resources.download_error_storage_access
 import com.metrolist.shared.generated.resources.download_error_storage_full
+import com.metrolist.shared.generated.resources.download_last_engine
 import com.metrolist.shared.generated.resources.download_pause_all
 import com.metrolist.shared.generated.resources.download_paused
 import com.metrolist.shared.generated.resources.download_queue_pending
@@ -377,6 +378,21 @@ private fun DownloadQueueRow(
 
                     DownloadQueueState.PAUSED -> {
                         stringResource(Res.string.download_paused)
+                    }
+
+                    DownloadQueueState.FAILED -> {
+                        val error =
+                            stringResource(
+                                when (request.lastError) {
+                                    DownloadFailureCode.STORAGE_FULL.name -> Res.string.download_error_storage_full
+                                    DownloadFailureCode.STORAGE_ACCESS.name -> Res.string.download_error_storage_access
+                                    DownloadFailureCode.NETWORK.name -> Res.string.download_error_network
+                                    DownloadFailureCode.INCOMPLETE.name -> Res.string.download_error_incomplete
+                                    else -> Res.string.download_error_generic
+                                },
+                            )
+                        val engine = request.lastEngine?.let { stringResource(Res.string.download_last_engine, it) }
+                        listOfNotNull(error, engine).joinToString(" · ")
                     }
 
                     else -> {

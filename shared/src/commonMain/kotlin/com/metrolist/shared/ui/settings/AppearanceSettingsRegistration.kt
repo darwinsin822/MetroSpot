@@ -38,6 +38,7 @@ import com.metrolist.shared.settings.isDesktopMac
 import com.metrolist.shared.settings.normalizeDefaultOpenTab
 import com.metrolist.shared.settings.updateDefaultOpenTab
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.theme.BrandTheme
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
@@ -80,6 +81,35 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
             SettingsChoice(ThemePaletteStyle.CONTENT.name, stringResource(Res.string.theme_palette_content)),
         )
     val selectedPalette = paletteChoices.first { it.id == settings.themePaletteStyle.name }.label
+    val brandThemeChoices =
+        listOf(
+            SettingsChoice(
+                BrandTheme.METRO.name,
+                stringResource(Res.string.brand_theme_metro),
+                preview = { BrandThemePreview(BrandTheme.METRO) },
+            ),
+            SettingsChoice(
+                BrandTheme.SPOTIFY.name,
+                stringResource(Res.string.brand_theme_spotify),
+                preview = { BrandThemePreview(BrandTheme.SPOTIFY) },
+            ),
+            SettingsChoice(
+                BrandTheme.DEEZER.name,
+                stringResource(Res.string.brand_theme_deezer),
+                preview = { BrandThemePreview(BrandTheme.DEEZER) },
+            ),
+            SettingsChoice(
+                BrandTheme.TIDAL.name,
+                stringResource(Res.string.brand_theme_tidal),
+                preview = { BrandThemePreview(BrandTheme.TIDAL) },
+            ),
+            SettingsChoice(
+                BrandTheme.APPLE_MUSIC.name,
+                stringResource(Res.string.brand_theme_apple_music),
+                preview = { BrandThemePreview(BrandTheme.APPLE_MUSIC) },
+            ),
+        )
+    val brandThemeActive = settings.brandTheme != BrandTheme.METRO
     page(
         id = SettingsPageId.APPEARANCE,
         title = stringResource(Res.string.appearance_title),
@@ -94,6 +124,12 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 valueLabel = themeChoices.first { it.id == selectedThemeMode.name }.label,
                 choices = themeChoices,
                 selectedChoiceId = selectedThemeMode.name,
+                description =
+                    if (settings.brandTheme.isDarkOnly) {
+                        stringResource(Res.string.brand_theme_dark_only_mode_description)
+                    } else {
+                        null
+                    },
             ) { id ->
                 settings.themeMode = ThemeMode.valueOf(id)
             }
@@ -121,9 +157,12 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
             switch(
                 id = "materialYou",
                 title = stringResource(Res.string.material_you),
-                description = stringResource(Res.string.material_you_description),
+                description =
+                    stringResource(
+                        if (brandThemeActive) Res.string.brand_theme_fixes_colors else Res.string.material_you_description,
+                    ),
                 checked = settings.materialYouEnabled,
-                enabled = !matugenActive,
+                enabled = !matugenActive && !brandThemeActive,
             ) { settings.materialYouEnabled = it }
             switch(
                 id = "uiEnhancements",
@@ -131,7 +170,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 description = stringResource(Res.string.ui_enhancements_description),
                 checked = settings.uiEnhancements,
             ) { settings.uiEnhancements = it }
-            if (!settings.materialYouEnabled && !matugenActive) {
+            if (!settings.materialYouEnabled && !matugenActive && !brandThemeActive) {
                 custom(
                     id = "themeColor",
                     title = stringResource(Res.string.settings_theme_color),
@@ -151,9 +190,16 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
             switch(
                 id = "dynamicTheme",
                 title = stringResource(Res.string.song_artwork_colors),
-                description = stringResource(Res.string.song_artwork_colors_description),
+                description =
+                    stringResource(
+                        if (brandThemeActive) {
+                            Res.string.brand_theme_artwork_colors_description
+                        } else {
+                            Res.string.song_artwork_colors_description
+                        },
+                    ),
                 checked = settings.dynamicTheme,
-                enabled = settings.materialYouEnabled && !matugenActive,
+                enabled = brandThemeActive || (settings.materialYouEnabled && !matugenActive),
             ) { settings.dynamicTheme = it }
             choice(
                 id = "paletteStyle",
@@ -162,7 +208,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 choices = paletteChoices,
                 selectedChoiceId = settings.themePaletteStyle.name,
                 description = stringResource(Res.string.settings_palette_style_summary),
-                enabled = !matugenActive,
+                enabled = !matugenActive && !brandThemeActive,
             ) { settings.themePaletteStyle = ThemePaletteStyle.valueOf(it) }
             if (SettingsPageId.FONTS in host.availablePages) {
                 navigation(
@@ -172,6 +218,16 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                     description = stringResource(Res.string.settings_fonts_overview),
                 )
             }
+        }
+        group("brandTheme", stringResource(Res.string.appearance_brand_theme)) {
+            choice(
+                id = "brandTheme",
+                title = stringResource(Res.string.appearance_brand_theme),
+                description = stringResource(Res.string.appearance_brand_theme_description),
+                valueLabel = brandThemeChoices.first { it.id == settings.brandTheme.name }.label,
+                choices = brandThemeChoices,
+                selectedChoiceId = settings.brandTheme.name,
+            ) { settings.brandTheme = BrandTheme.valueOf(it) }
         }
         if (host.platform == SettingsPlatform.DESKTOP) {
             group("libraryGrid", stringResource(Res.string.library)) {

@@ -1,8 +1,16 @@
 package com.metrolist.shared.ui.components
 
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +29,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
@@ -65,6 +74,58 @@ fun CrossfadeArtwork(
                 modifier = Modifier.matchParentSize().graphicsLayer { alpha = crossfadeProgress() },
             )
         }
+    }
+}
+
+@Composable
+fun CoverFlowArtwork(
+    url: String?,
+    nextUrl: String?,
+    progress: () -> Float,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    modifier: Modifier,
+    animate: Boolean = true,
+) {
+    AnimatedContent(
+        targetState = url,
+        transitionSpec = {
+            if (animate) {
+                (slideInHorizontally(animationSpec = tween(420)) { it / 2 } + fadeIn(animationSpec = tween(240)))
+                    .togetherWith(
+                        slideOutHorizontally(animationSpec = tween(420)) { -it / 2 } +
+                            fadeOut(animationSpec = tween(240)),
+                    )
+            } else {
+                (fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap()))
+            }
+        },
+        contentKey = { it },
+        label = "coverFlowArtwork",
+    ) { targetUrl ->
+        val rotationY by
+            transition.animateFloat(
+                label = "coverFlowRotation",
+                transitionSpec = { if (animate) tween(420) else snap() },
+            ) { state ->
+                if (state == EnterExitState.Visible) 0f else -52f
+            }
+        CrossfadeArtwork(
+            currentUrl = targetUrl,
+            nextUrl = nextUrl,
+            progress = progress,
+            contentDescription = if (targetUrl == url) contentDescription else null,
+            contentScale = contentScale,
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        this.rotationY = rotationY
+                        cameraDistance = 12f * density
+                        transformOrigin = TransformOrigin.Center
+                    },
+            animate = animate,
+        )
     }
 }
 

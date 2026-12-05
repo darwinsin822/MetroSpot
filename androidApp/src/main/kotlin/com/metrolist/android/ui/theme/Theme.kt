@@ -41,12 +41,15 @@ import com.metrolist.shared.settings.ThemePaletteStyle
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.FocusOutlineProvider
 import com.metrolist.shared.ui.haptics.MetrolistHapticsProvider
+import com.metrolist.shared.ui.theme.BrandTheme
 import com.metrolist.shared.ui.theme.DefaultThemeColor
 import com.metrolist.shared.ui.theme.MetrolistShapes
 import com.metrolist.shared.ui.theme.ThemeColorExtractor
 import com.metrolist.shared.ui.theme.animateColorScheme
+import com.metrolist.shared.ui.theme.brandThemeIsDark
 import com.metrolist.shared.ui.theme.orIfIllegible
 import com.metrolist.shared.ui.theme.pureBlack
+import com.metrolist.shared.ui.theme.resolveBrandColorScheme
 import com.metrolist.shared.ui.theme.themeColorScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,16 +62,19 @@ fun MetrolistTheme(
     pureBlack: Boolean = false,
     themeColor: Color = DefaultThemeColor,
     dynamicColor: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+    brandTheme: BrandTheme = Settings.shared.brandTheme,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val lightStatusBars = SystemBarAppearance.playerLightStatusBars ?: (!darkTheme && SystemBarAppearance.imageOwners == 0)
+    val brandScheme = remember(brandTheme, darkTheme, pureBlack) { resolveBrandColorScheme(brandTheme, darkTheme, pureBlack) }
+    val effectiveDarkTheme = brandThemeIsDark(brandTheme, darkTheme)
+    val lightStatusBars = SystemBarAppearance.playerLightStatusBars ?: (!effectiveDarkTheme && SystemBarAppearance.imageOwners == 0)
     SideEffect {
         context.findActivity()?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = lightStatusBars
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightNavigationBars = !effectiveDarkTheme
             }
         }
     }
@@ -80,13 +86,13 @@ fun MetrolistTheme(
     val contrast = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) rememberSystemContrast(context) else 0f
 
     val baseColorScheme =
-        if (useSystemDynamicColor) {
+        brandScheme ?: if (useSystemDynamicColor) {
             val configuration = LocalConfiguration.current
             val wallpaperSeed = colorResource(android.R.color.system_accent1_500)
-            remember(context, configuration, darkTheme, contrast, paletteStyle, wallpaperSeed) {
-                val generated = { themeColorScheme(wallpaperSeed, darkTheme, paletteStyle, contrast.toDouble()) }
+            remember(context, configuration, effectiveDarkTheme, contrast, paletteStyle, wallpaperSeed) {
+                val generated = { themeColorScheme(wallpaperSeed, effectiveDarkTheme, paletteStyle, contrast.toDouble()) }
                 if (paletteStyle == ThemePaletteStyle.TONAL_SPOT) {
-                    systemDynamicColorScheme(context, darkTheme).orIfIllegible(darkTheme) {
+                    systemDynamicColorScheme(context, effectiveDarkTheme).orIfIllegible(effectiveDarkTheme) {
                         Timber.w("System dynamic colors are illegible on %s; generating from the wallpaper seed", Build.MANUFACTURER)
                         generated()
                     }
@@ -96,9 +102,9 @@ fun MetrolistTheme(
             }
         } else {
             val generateScheme = {
-                themeColorScheme(themeColor, darkTheme, paletteStyle, contrast.toDouble())
+                themeColorScheme(themeColor, effectiveDarkTheme, paletteStyle, contrast.toDouble())
             }
-            key(darkTheme, contrast) {
+            key(effectiveDarkTheme, contrast) {
                 val initial = remember { (themeColor to paletteStyle) to generateScheme() }
                 val scheme by produceState(
                     initialValue = initial.second,
@@ -117,11 +123,15 @@ fun MetrolistTheme(
         }
 
     val colorScheme =
-        remember(baseColorScheme, pureBlack, darkTheme) {
-            if (darkTheme && pureBlack) {
-                baseColorScheme.pureBlack()
-            } else {
-                baseColorScheme
+        if (brandScheme != null) {
+            baseColorScheme
+        } else {
+            remember(baseColorScheme, pureBlack, effectiveDarkTheme) {
+                if (effectiveDarkTheme && pureBlack) {
+                    baseColorScheme.pureBlack()
+                } else {
+                    baseColorScheme
+                }
             }
         }
 

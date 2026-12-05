@@ -39,7 +39,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -294,19 +293,46 @@ class SongDownloadManager(
                 }
                 showAggregateNotification(force = true)
                 transferStarted = true
-                downloadWithResourceRefresh(
-                    resolve = { refresh -> resolveWithOptionalPrefetch(song, refresh, prefetchNext, resolve) },
+                val downloadEngines =
+                    buildList {
+                        add(DownloadEngineAttempt("SABR") { resolveWithOptionalPrefetch(song, false, prefetchNext, resolve) })
+                        add(DownloadEngineAttempt("yt-dlp") { DownloadExtractionEngines.ytDlp(context, song) })
+                        add(DownloadEngineAttempt("NewPipe") { DownloadExtractionEngines.newPipe(song) })
+                        if (Settings.shared.cobaltDownloadsEnabled) {
+                            add(DownloadEngineAttempt("Cobalt") { DownloadExtractionEngines.cobalt(song) })
+                        }
+                    }
+                downloadWithEngineChain(
+                    attempts = downloadEngines,
                     isCancelled = { task.control.isCancelled },
-                ) { resource ->
-                    audioCacheManager.downloadSong(
-                        song = song,
-                        resource = resource,
-                        control = task.control,
-                    ) { downloadedBytes, totalBytes ->
+                    onEngineStarted = { engine ->
+                        task.downloadedBytes = 0L
+                        task.totalBytes = null
+                        updateRequest(song.id) {
+                            it.copy(
+                                lastEngine = engine,
+                                lastEngineError = null,
+                                downloadedBytes = 0L,
+                                totalBytes = null,
+                            )
+                        }
+                        publishProgress(task)
+                    },
+                    onEngineFailed = { engine, failure ->
+                        updateRequest(song.id) {
+                            it.copy(lastEngine = engine, lastEngineError = safeDownloadEngineError(failure))
+                        }
+                    },
+                ) { _, resource ->
+                    audioCacheManager.downloadSong(song = song, resource = resource, control = task.control) { downloadedBytes, totalBytes ->
                         task.downloadedBytes = downloadedBytes
                         task.totalBytes = totalBytes
                         publishProgress(task)
                         showAggregateNotification()
+                    }
+                }.also { successfulEngine ->
+                    updateRequest(song.id) {
+                        it.copy(lastEngine = successfulEngine, lastEngineError = null)
                     }
                 }
                 synchronized(queueLock) {
@@ -317,6 +343,8 @@ class SongDownloadManager(
                                 downloadedBytes = task.downloadedBytes,
                                 totalBytes = task.totalBytes,
                                 updatedAt = System.currentTimeMillis(),
+                                lastError = null,
+                                lastEngineError = null,
                             )
                         }
                     }
@@ -332,11 +360,27 @@ class SongDownloadManager(
                                 updatedAt = System.currentTimeMillis(),
                                 attemptCount = it.attemptCount + 1,
                                 lastError = downloadFailureCode(e).name,
+                                lastEngineError =
+                                    (e as? DownloadEngineChainException)
+                                        ?.failedEngines
+                                        ?.lastOrNull()
+                                        ?.second
+                                        ?.let(::safeDownloadEngineError)
+                                        ?: it.lastEngineError,
                             )
                         }
                     }
                     showAggregateNotification(force = true)
-                    Timber.tag(TAG).w(e, "download failed songId=%s", song.id)
+                    if (e is DownloadEngineChainException) {
+                        Timber.tag(TAG).w(
+                            "download failed songId=%s engines=%s code=%s",
+                            song.id,
+                            e.failedEngines.joinToString(" -> ") { it.first },
+                            downloadFailureCode(e),
+                        )
+                    } else {
+                        Timber.tag(TAG).w(e, "download failed songId=%s", song.id)
+                    }
                 }
             } finally {
                 val removeCancelledDownload =
@@ -479,7 +523,7 @@ class SongDownloadManager(
         refresh: Boolean,
     ): PlaybackResource? {
         val resolver = GlobalYouTubeRepository.streamResolver ?: return null
-        val hints = song.toContentHints().forAudioDownload(preferSabr = refresh)
+        val hints = song.toContentHints().forAudioDownload(preferSabr = true)
         val quality = playbackAudioQuality()
         return extractionSemaphore.withPermit {
             resolver.resolveRemote(song.id, hints, quality, sourceSong = song, refresh = refresh)
@@ -500,6 +544,7 @@ class SongDownloadManager(
                 if (prefetched?.resource != null && ageMs <= PREFETCH_TTL_MS) {
                     return prefetched.resource
                 }
+                return null
             }
         } else if (refresh) {
             prefetchedResources.remove(song.id)?.cancel()
@@ -705,42 +750,7 @@ internal fun ContentHints.forAudioDownload(preferSabr: Boolean = false): Content
     copy(wantVideo = false, playbackClientOverrideId = null, sabrFirst = preferSabr)
         .withStreamCapabilities(allowHls = false, allowSabr = true, allowBoundedRange = true)
 
-internal suspend fun <T : Any> downloadWithResourceRefresh(
-    resolve: suspend (refresh: Boolean) -> T?,
-    isCancelled: () -> Boolean = { false },
-    download: suspend (T) -> Unit,
-) {
-    var lastFailure: Exception? = null
-    repeat(DOWNLOAD_RESOURCE_ATTEMPTS) { attempt ->
-        if (attempt > 0 && !isCancelled()) {
-            delay(if (attempt == 1) 600L else 1_500L)
-        }
-        val resource =
-            try {
-                requireNotNull(resolve(attempt > 0)) { "No playback resource available" }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (isCancelled()) throw e
-                lastFailure = e
-                return@repeat
-            }
-        try {
-            download(resource)
-            return
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isCancelled() || e !is DownloadTransferException) throw e
-            lastFailure = e
-        }
-    }
-    throw checkNotNull(lastFailure)
-}
-
 internal fun trackablePlaylistId(playlistId: String): String? = trackedDownloadPlaylistId(playlistId)
-
-private const val DOWNLOAD_RESOURCE_ATTEMPTS = 3
 
 internal fun pendingPlaylistDownloads(
     songs: List<SongItem>,
@@ -813,6 +823,7 @@ internal fun retryDownloadQueue(
                 downloadedBytes = 0L,
                 totalBytes = null,
                 lastError = null,
+                lastEngineError = null,
             )
         } else {
             request
@@ -874,6 +885,8 @@ internal data class DownloadRequest(
     val totalBytes: Long? = null,
     val attemptCount: Int = 0,
     val lastError: String? = null,
+    val lastEngine: String? = null,
+    val lastEngineError: String? = null,
 )
 
 @Serializable
@@ -902,6 +915,14 @@ internal fun downloadCompletionSummary(queue: List<DownloadRequest>): Pair<Int, 
 }
 
 internal enum class DownloadFailureCode { STORAGE_FULL, STORAGE_ACCESS, NETWORK, INCOMPLETE, OTHER }
+
+internal fun safeDownloadEngineError(error: Throwable): String =
+    error.message
+        .orEmpty()
+        .replace(Regex("https?://\\S+", RegexOption.IGNORE_CASE), "[url]")
+        .replace(Regex("[\\r\\n\\t]+"), " ")
+        .take(160)
+        .ifBlank { error::class.simpleName ?: "Error" }
 
 internal fun downloadFailureCode(error: Throwable): DownloadFailureCode {
     val causes = generateSequence(error) { it.cause }.take(16).toList()

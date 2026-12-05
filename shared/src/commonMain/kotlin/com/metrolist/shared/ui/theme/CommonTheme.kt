@@ -86,16 +86,23 @@ fun MetrolistTheme(
     darkTheme: Boolean = false,
     pureBlack: Boolean = false,
     colorScheme: ColorScheme? = null,
+    brandTheme: BrandTheme = Settings.shared.brandTheme,
     content: @Composable () -> Unit,
 ) {
-    val baseColorScheme = colorScheme ?: rememberDynamicColorScheme(seedColor, darkTheme)
+    val brandScheme = remember(brandTheme, darkTheme, pureBlack) { resolveBrandColorScheme(brandTheme, darkTheme, pureBlack) }
+    val effectiveDarkTheme = brandThemeIsDark(brandTheme, darkTheme)
+    val baseColorScheme = brandScheme ?: colorScheme ?: rememberDynamicColorScheme(seedColor, effectiveDarkTheme)
 
     val colorScheme =
-        remember(baseColorScheme, pureBlack, darkTheme) {
-            if (darkTheme && pureBlack) {
-                baseColorScheme.pureBlack()
-            } else {
-                baseColorScheme
+        if (brandScheme != null) {
+            baseColorScheme
+        } else {
+            remember(baseColorScheme, pureBlack, effectiveDarkTheme) {
+                if (effectiveDarkTheme && pureBlack) {
+                    baseColorScheme.pureBlack()
+                } else {
+                    baseColorScheme
+                }
             }
         }
 

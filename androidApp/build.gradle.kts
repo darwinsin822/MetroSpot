@@ -308,11 +308,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = when {
-                hasReleaseSigning -> signingConfigs["release"]
-                metrospotKeystoreFile.exists() -> signingConfigs["metrospotRelease"]
-                else -> null
-            }
+            signingConfig =
+                when {
+                    hasReleaseSigning -> signingConfigs["release"]
+                    metrospotKeystoreFile.exists() -> signingConfigs["metrospotRelease"]
+                    else -> null
+                }
         }
         create("benchmark") {
             initWith(getByName("release"))
@@ -488,6 +489,8 @@ dependencies {
     implementation(libs.ktor.client.cio)
     implementation(libs.ktor.client.websockets)
     implementation(libs.okhttp)
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.3")
+    implementation("com.github.liuyouwu1999:linkdown-ytdlp-android:2.0.4")
     implementation(libs.splashscreen)
 
     releaseImplementation(libs.sentry.android.ndk)

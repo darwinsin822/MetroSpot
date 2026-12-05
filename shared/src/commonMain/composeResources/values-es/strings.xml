@@ -312,6 +312,16 @@
     <string name="back">Atrás</string>
     <string name="appearance_title">Apariencia</string>
     <string name="appearance_theme">Tema</string>
+    <string name="appearance_brand_theme">Tema de marca</string>
+    <string name="appearance_brand_theme_description">Paletas de colores fijas inspiradas en otras aplicaciones de música. Metro mantiene los colores dinámicos actuales.</string>
+    <string name="brand_theme_metro">Metro</string>
+    <string name="brand_theme_spotify">Estilo Spotify</string>
+    <string name="brand_theme_deezer">Estilo Deezer</string>
+    <string name="brand_theme_tidal">Estilo Tidal</string>
+    <string name="brand_theme_apple_music">Estilo Apple Music</string>
+    <string name="brand_theme_fixes_colors">El tema de marca fija los colores de la aplicación. Material You, el color semilla y el estilo de paleta solo se aplican a Metro y conservan sus valores guardados.</string>
+    <string name="brand_theme_dark_only_mode_description">Este tema de marca siempre usa el modo oscuro; el modo seleccionado vuelve a aplicarse con Metro o Apple Music.</string>
+    <string name="brand_theme_artwork_colors_description">La paleta de marca permanece fija. Si está activado, los colores de la portada tiñen los degradados del reproductor y las letras; si no, se usa el degradado de marca.</string>
     <string name="appearance_style">Estilo</string>
     <string name="appearance_app_icon">Icono de la aplicación</string>
     <string name="appearance_app_icon_credit">Iconos alternativos por Kayé (@thy_k on Discord)</string>
@@ -2076,6 +2086,9 @@
     <string name="download_error_storage_access">No se puede acceder a la carpeta de descargas. Vuelve a seleccionarla en los ajustes de Almacenamiento e inténtalo de nuevo.</string>
     <string name="download_error_network">Error de conexión. Comprueba tu conexión y vuelve a intentarlo.</string>
     <string name="download_error_generic">La descarga ha fallado. Vuelve a intentarlo.</string>
+    <string name="cobalt_download_fallback">Permitir alternativa de Cobalt</string>
+    <string name="cobalt_download_fallback_description">Alternativa final opcional. Envía la URL pública del video al servicio Cobalt; desactivada de forma predeterminada.</string>
+    <string name="download_last_engine">Último motor: %1$s</string>
     <string name="amazon_music_marketplace">Elige tu mercado de Amazon Music</string>
     <string name="import_cancelled_partial">Importación cancelada. Destino: %2$s. Canciones guardadas: al menos %1$d. Para continuar, importa de nuevo y elige este destino.</string>
     <string name="recognition_history_save_failed">No se pudo guardar esta canción en el historial de reconocimiento.</string>

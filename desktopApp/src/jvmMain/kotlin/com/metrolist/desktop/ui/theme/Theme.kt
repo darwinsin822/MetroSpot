@@ -20,6 +20,7 @@ import com.metrolist.desktop.utils.DesktopFontManager
 import com.metrolist.desktop.utils.MatugenColors
 import com.metrolist.shared.settings.FontOption
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.theme.BrandTheme
 import com.metrolist.shared.ui.theme.MetrolistTypography
 import com.metrolist.shared.ui.theme.currentAppLocaleList
 import kotlinx.coroutines.Dispatchers
@@ -83,13 +84,15 @@ fun MetrolistTheme(
     content: @Composable () -> Unit,
 ) {
     val isDark = Settings.shared.getCurrentThemeIsDark()
+    val brandTheme = Settings.shared.brandTheme
     val matugen = MatugenColors.palette
 
     SharedMetrolistTheme(
         seedColor = seedColor,
         darkTheme = isDark,
         pureBlack = pureBlack,
-        colorScheme = matugen?.let { if (isDark) it.dark else it.light },
+        colorScheme = if (brandTheme == BrandTheme.METRO) matugen?.let { if (isDark) it.dark else it.light } else null,
+        brandTheme = brandTheme,
     ) {
         MaterialExpressiveTheme(
             colorScheme = MaterialTheme.colorScheme,

@@ -417,6 +417,7 @@ fun MetrolistIOSApp() {
                 seedColor = parseThemeSeedColor(Settings.shared.selectedThemeColor),
                 darkTheme = Settings.shared.getCurrentThemeIsDark(),
                 pureBlack = Settings.shared.isPureBlackTheme(),
+                brandTheme = Settings.shared.brandTheme,
             ) {
                 IosOnboarding { consent, login, restore ->
                     if (isCrashReportingAvailable()) Settings.shared.sentryEnabled = consent

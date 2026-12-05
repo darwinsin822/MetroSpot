@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.theme.BrandTheme
+import com.metrolist.shared.ui.theme.brandGradientColors
 import com.metrolist.shared.ui.theme.getGradientColors
 
 internal enum class LyricsImageBackground { SOLID, BLUR, GRADIENT }
@@ -149,7 +152,15 @@ internal fun renderLyricsImage(
                 }
 
                 LyricsImageBackground.GRADIENT -> {
-                    val colors = palette.firstOrNull()?.let(::getGradientColors) ?: listOf(style.backgroundColor, style.backgroundColor)
+                    val brandTheme = Settings.shared.brandTheme
+                    val colors =
+                        if (brandTheme != BrandTheme.METRO && !Settings.shared.dynamicTheme) {
+                            brandGradientColors(brandTheme)
+                        } else {
+                            palette.firstOrNull()?.let(::getGradientColors)
+                            ?: brandGradientColors(brandTheme).takeIf { it.isNotEmpty() }
+                                ?: listOf(style.backgroundColor, style.backgroundColor)
+                        }
                     drawRect(Brush.linearGradient(colors))
                 }
             }

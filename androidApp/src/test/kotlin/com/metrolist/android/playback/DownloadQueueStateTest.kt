@@ -240,16 +240,26 @@ class DownloadQueueStateTest {
     }
 
     @Test
-    fun failedDirectDownloadRetriesWithSabrBeforeDirectFallbacks() =
+    fun downloadEngineDiagnosticsRoundTripAndRemainBackwardCompatible() {
+        val request = DownloadRequest(song("saved"), enqueuedAt = 1L, lastEngine = "yt-dlp", lastEngineError = "offline")
+        val restored = Json.decodeFromString<List<DownloadRequest>>(Json.encodeToString(listOf(request))).single()
+        val legacy = Json.decodeFromString<List<DownloadRequest>>(
+            Json.encodeToString(listOf(DownloadRequest(song("legacy"), enqueuedAt = 1L))),
+        ).single()
+
+        assertEquals("yt-dlp", restored.lastEngine)
+        assertEquals("offline", restored.lastEngineError)
+        assertNull(legacy.lastEngine)
+        assertNull(legacy.lastEngineError)
+    }
+
+    @Test
+    fun audioDownloadHintsCanPrioritizeSabrWithoutEnablingHls() =
         runTest {
-            val attempted = mutableListOf<Boolean>()
-            downloadWithResourceRefresh(resolve = { refresh -> ContentHints().forAudioDownload(preferSabr = refresh) }) { hints ->
-                attempted += hints.sabrFirst
-                if (!hints.sabrFirst) throw DownloadTransferException(IOException("Tokenless direct stream cut off"))
-                assertTrue(hints.allowSabr)
-                assertFalse(hints.allowHls)
-            }
-            assertEquals(listOf(false, true), attempted)
+            val hints = ContentHints().forAudioDownload(preferSabr = true)
+            assertTrue(hints.sabrFirst)
+            assertTrue(hints.allowSabr)
+            assertFalse(hints.allowHls)
         }
 
     @Test
@@ -282,21 +292,7 @@ class DownloadQueueStateTest {
                             mimeType = "audio/webm",
                         ),
                 )
-            val refreshes = mutableListOf<Boolean>()
-            val transferred = mutableListOf<PlaybackResource>()
-
-            downloadWithResourceRefresh(
-                resolve = { refresh ->
-                    refreshes += refresh
-                    if (refresh) direct else cachedSabr
-                },
-            ) { resource ->
-                requireDownloadableAudioResource(resource)
-                transferred += resource
-            }
-
-            assertEquals(listOf(false), refreshes)
-            assertEquals(listOf(cachedSabr), transferred)
+            requireDownloadableAudioResource(cachedSabr)
             requireDownloadableAudioResource(direct.copy(useRangeChunks = true, requireBoundedRange = true))
         }
 
@@ -324,43 +320,6 @@ class DownloadQueueStateTest {
             }
             assertTrue(closed)
             assertEquals("next", withSabrDownloadControl(AudioDownloadControl()) { "next" })
-        }
-
-    @Test
-    fun failedDownloadRefreshesTheResourceOnce() =
-        runTest {
-            val refreshRequests = mutableListOf<Boolean>()
-            val downloadedResources = mutableListOf<String>()
-
-            downloadWithResourceRefresh(
-                resolve = { refresh ->
-                    refreshRequests += refresh
-                    if (refresh) "fresh" else "stale"
-                },
-            ) { resource ->
-                if (resource == "stale") throw DownloadTransferException(IllegalStateException("expired resource"))
-                downloadedResources += resource
-            }
-
-            assertEquals(listOf(false, true), refreshRequests)
-            assertEquals(listOf("fresh"), downloadedResources)
-        }
-
-    @Test
-    fun resourceRefreshStopsAfterTwoFailedAttempts() =
-        runTest {
-            var attempts = 0
-
-            try {
-                downloadWithResourceRefresh(resolve = { "resource" }) {
-                    attempts++
-                    throw DownloadTransferException(IllegalStateException("download failed"))
-                }
-                throw AssertionError("Expected download failure")
-            } catch (_: DownloadTransferException) {
-            }
-
-            assertEquals(2, attempts)
         }
 
     @Test
@@ -438,50 +397,6 @@ class DownloadQueueStateTest {
             }
             assertSame(cancellation, caught)
             assertFalse(singleCalled)
-        }
-
-    @Test
-    fun cancelledTransferDoesNotRetryOrRefresh() =
-        runTest {
-            val refreshes = mutableListOf<Boolean>()
-            val cancellation = CancellationException("cancelled")
-            var caught: Exception? = null
-
-            try {
-                downloadWithResourceRefresh(resolve = { refresh ->
-                    refreshes += refresh
-                    "direct"
-                }) {
-                    throw cancellation
-                }
-            } catch (e: CancellationException) {
-                caught = e
-            }
-
-            assertSame(cancellation, caught)
-            assertEquals(listOf(false), refreshes)
-        }
-
-    @Test
-    fun finalizationFailureDoesNotRefreshTheResource() =
-        runTest {
-            val failure = IllegalStateException("database failed")
-            val refreshRequests = mutableListOf<Boolean>()
-            var thrown: Exception? = null
-
-            try {
-                downloadWithResourceRefresh(
-                    resolve = { refresh ->
-                        refreshRequests += refresh
-                        "resource"
-                    },
-                ) { throw failure }
-            } catch (e: Exception) {
-                thrown = e
-            }
-
-            assertSame(failure, thrown)
-            assertEquals(listOf(false), refreshRequests)
         }
 
     @Test
