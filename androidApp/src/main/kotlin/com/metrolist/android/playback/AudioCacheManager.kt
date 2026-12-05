@@ -1700,7 +1700,7 @@ class AudioCacheManager(
         private const val DOWNLOAD_BUFFER_BYTES = 128 * 1024
         private const val MIN_RANGE_CHUNK_BYTES = 1024 * 1024L
         private const val MIN_RANGE_THRESHOLD_BYTES = 1_536 * 1024L
-        private const val PARALLEL_RANGE_DOWNLOADS = 4
+        private const val PARALLEL_RANGE_DOWNLOADS = 3
         private const val MAX_RANGE_ATTEMPTS = 3
         private const val PROGRESS_STEP_BYTES = 512 * 1024L
         private const val MIN_AUDIO_BYTES = 1024L

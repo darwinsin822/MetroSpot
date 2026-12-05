@@ -52,8 +52,8 @@
 
 Descarga el APK firmado oficial desde la sección de releases:
 
-- **[Descargar MetroSpot v14.0.3 APK](https://github.com/darwinsin822/MetroSpot/releases/latest)** (`Android 7.0+`)
-- **Paquete:** `com.metrospot.music` · **SHA-256 (`v14.0.3`):** `369376510a4c954ba8b4b63016f60f893667ca638b85494e1bab940debbd52ee`
+- **[Descargar MetroSpot v14.0.4 APK](https://github.com/darwinsin822/MetroSpot/releases/latest)** (`Android 7.0+`)
+- **Paquete:** `com.metrospot.music` · **SHA-256 (`v14.0.4`):** `e5c1f568238fe976381111e272f2de7c98621c41715a948feffb65e31668e215`
 
 ---
 
@@ -69,5 +69,4 @@ Requiere JDK 17+ y Android SDK configurado:
 
 ## Licencia
 
-Distribuido bajo la licencia [GNU General Public License v3.0 (GPL-3.0)](LICENSE).  
-Basado en la arquitectura open-source de [Metrolist](https://github.com/MetrolistGroup/Metrolist).
+Distribuido bajo la licencia [GNU General Public License v3.0 (GPL-3.0)](LICENSE).

@@ -2,10 +2,13 @@
 
 package com.metrolist.android.ui.screens
 
+import android.text.format.Formatter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,9 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -34,11 +39,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.metrolist.android.playback.DownloadFailureCode
 import com.metrolist.android.playback.DownloadQueueState
 import com.metrolist.android.playback.DownloadRequest
@@ -84,6 +94,11 @@ fun DownloadsScreen(onNavigateBack: () -> Unit) {
         onNavigateBack = onNavigateBack,
         contentScrollable = false,
         actions = {
+            if (visible.any { it.state == DownloadQueueState.FAILED }) {
+                IconButton(onClick = manager::retryFailed, shapes = IconButtonDefaults.shapes()) {
+                    Icon(MetrolistIcons.Filled.Refresh, stringResource(Res.string.retry))
+                }
+            }
             if (visible.any { it.state.isRunnable }) {
                 IconButton(onClick = manager::pauseAll, shapes = IconButtonDefaults.shapes()) {
                     Icon(MetrolistIcons.Filled.Pause, stringResource(Res.string.download_pause_all))
@@ -104,7 +119,46 @@ fun DownloadsScreen(onNavigateBack: () -> Unit) {
         if (visible.isEmpty()) {
             DownloadsEmptyState()
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            val failedCount = visible.count { it.state == DownloadQueueState.FAILED }
+            val waitingCount = visible.size - failedCount
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                item(key = "downloads_summary") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    ) {
+                        Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 6.dp)) {
+                            if (waitingCount > 0) {
+                                Text(
+                                    pluralStringResource(Res.plurals.download_queue_pending, waitingCount, waitingCount),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
+                            if (failedCount > 0) {
+                                Text(
+                                    pluralStringResource(Res.plurals.downloads_failed_banner, failedCount, failedCount),
+                                    style = if (waitingCount > 0) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                            if (failedCount > 0) {
+                                Row(Modifier.align(Alignment.End)) {
+                                    TextButton(onClick = manager::dismissFailed, shapes = ButtonDefaults.shapes()) {
+                                        Text(stringResource(Res.string.dismiss))
+                                    }
+                                    TextButton(onClick = manager::retryFailed, shapes = ButtonDefaults.shapes()) {
+                                        Text(stringResource(Res.string.retry))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 items(visible, key = { it.song.id }) { request ->
                     DownloadQueueRow(request, manager, Modifier.animateItem())
                 }
@@ -246,15 +300,75 @@ private fun DownloadQueueRow(
     manager: SongDownloadManager,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val songId = request.song.id
-    Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val artistSubtitle = remember(request.song.artists) { request.song.artists.joinToString(", ") { it.name }.trim() }
+    Row(
+        modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = MetrolistIcons.Outlined.Download,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(20.dp),
+            )
+            request.song.thumbnail?.takeIf { it.isNotBlank() }?.let { thumb ->
+                AsyncImage(
+                    model = thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(request.song.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                request.song.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (artistSubtitle.isNotBlank()) {
+                Text(
+                    artistSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val progress = request.totalBytes?.takeIf { it > 0 }?.let { (request.downloadedBytes.toFloat() / it).coerceIn(0f, 1f) }
             val status =
                 when (request.state) {
                     DownloadQueueState.RUNNING -> {
-                        stringResource(Res.string.downloading)
+                        val base = stringResource(Res.string.downloading)
+                        val downloadedText =
+                            if (request.downloadedBytes > 0L) {
+                                Formatter.formatShortFileSize(context, request.downloadedBytes)
+                            } else {
+                                null
+                            }
+                        val totalText =
+                            request.totalBytes?.takeIf { it > 0L }?.let {
+                                Formatter.formatShortFileSize(context, it)
+                            }
+                        val pctText = progress?.let { "${(it * 100).toInt()}%" }
+                        listOfNotNull(
+                            base,
+                            pctText,
+                            if (downloadedText != null && totalText != null) "$downloadedText / $totalText" else downloadedText,
+                        ).joinToString(" · ")
                     }
 
                     DownloadQueueState.QUEUED -> {
@@ -286,7 +400,7 @@ private fun DownloadQueueRow(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                maxLines = 1,
+                maxLines = if (request.state == DownloadQueueState.FAILED) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (request.state == DownloadQueueState.RUNNING) {

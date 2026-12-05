@@ -39,12 +39,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -71,7 +74,8 @@ class SongDownloadManager(
             .map { list -> list.filter { it.state.isRunnable }.mapTo(mutableSetOf()) { it.song.id } }
             .distinctUntilChanged()
     private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+    private val prefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val extractionSemaphore = Semaphore(2)
     private val prefetchedResources = ConcurrentHashMap<String, Deferred<PrefetchedResource>>()
     private val persistence =
         DownloadQueuePersistence(workerScope) { requests ->
@@ -477,7 +481,9 @@ class SongDownloadManager(
         val resolver = GlobalYouTubeRepository.streamResolver ?: return null
         val hints = song.toContentHints().forAudioDownload(preferSabr = refresh)
         val quality = playbackAudioQuality()
-        return resolver.resolveRemote(song.id, hints, quality, sourceSong = song, refresh = refresh)
+        return extractionSemaphore.withPermit {
+            resolver.resolveRemote(song.id, hints, quality, sourceSong = song, refresh = refresh)
+        }
     }
 
     private suspend fun resolveWithOptionalPrefetch(
@@ -706,6 +712,9 @@ internal suspend fun <T : Any> downloadWithResourceRefresh(
 ) {
     var lastFailure: Exception? = null
     repeat(DOWNLOAD_RESOURCE_ATTEMPTS) { attempt ->
+        if (attempt > 0 && !isCancelled()) {
+            delay(if (attempt == 1) 600L else 1_500L)
+        }
         val resource =
             try {
                 requireNotNull(resolve(attempt > 0)) { "No playback resource available" }
@@ -731,7 +740,7 @@ internal suspend fun <T : Any> downloadWithResourceRefresh(
 
 internal fun trackablePlaylistId(playlistId: String): String? = trackedDownloadPlaylistId(playlistId)
 
-private const val DOWNLOAD_RESOURCE_ATTEMPTS = 2
+private const val DOWNLOAD_RESOURCE_ATTEMPTS = 3
 
 internal fun pendingPlaylistDownloads(
     songs: List<SongItem>,

@@ -126,7 +126,7 @@ class DownloadService : Service() {
 
     companion object {
         private const val TAG = "DownloadService"
-        private const val CONCURRENT_DOWNLOAD_WORKERS = 3
+        private const val CONCURRENT_DOWNLOAD_WORKERS = 2
 
         fun start(context: Context): Boolean =
             try {
