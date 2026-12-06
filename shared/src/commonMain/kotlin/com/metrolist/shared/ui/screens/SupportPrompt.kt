@@ -42,7 +42,7 @@ import com.metrolist.shared.ui.components.images.AsyncImage
 import org.jetbrains.compose.resources.stringResource
 import kotlin.random.Random
 
-private val SupportedDeveloperHandles = listOf("nyxiereal", "mostafaalagamy", "adrielGGmotion", "l6t9")
+private val SupportedDeveloperHandles = emptyList<String>()
 private val SupportPromptLaunchRange = 8..20
 
 internal object SupportPromptSchedule {
@@ -84,7 +84,7 @@ fun SupportPrompt() {
                     AboutContributors.all.firstOrNull { it.githubHandle == handle && it.sponsorUrl != null }
                 }.shuffled()
         }
-    PopupVisibility(visible = visible) {
+    PopupVisibility(visible = visible && developers.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { visible = false },
             title = { Text(stringResource(Res.string.support_prompt_title)) },

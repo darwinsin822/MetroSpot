@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,6 +56,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class SongDownloadManager(
     private val context: Context,
@@ -64,6 +66,7 @@ class SongDownloadManager(
     private val activeDownloads = ConcurrentHashMap<String, DownloadTask>()
     private val queueLock = Any()
     private var cancellationRevision = 0L
+    private val consecutiveTransientFailures = AtomicInteger(0)
     private val json = Json { ignoreUnknownKeys = true }
 
     private val requestState = MutableStateFlow<List<DownloadRequest>>(emptyList())
@@ -243,13 +246,21 @@ class SongDownloadManager(
     internal fun queuedRequests(): List<DownloadRequest> = synchronized(queueLock) { readQueue() }
 
     internal suspend fun processNextWithPrefetch(): Boolean =
-        processNext(prefetchNext = true, resolve = ::resolvePlaybackResource)
+        processNext(
+            prefetchNext = true,
+            resetBackoff = { GlobalYouTubeRepository.streamResolver?.resetExtractionBackoff() },
+            resolve = ::resolvePlaybackResource,
+        )
 
-    internal suspend fun processNext(resolve: suspend (SongItem, Boolean) -> PlaybackResource? = ::resolvePlaybackResource): Boolean =
-        processNext(prefetchNext = false, resolve = resolve)
+    internal suspend fun processNext(
+        resetBackoff: suspend () -> Unit = {},
+        resolve: suspend (SongItem, Boolean) -> PlaybackResource? = ::resolvePlaybackResource,
+    ): Boolean =
+        processNext(prefetchNext = false, resetBackoff = resetBackoff, resolve = resolve)
 
     private suspend fun processNext(
         prefetchNext: Boolean,
+        resetBackoff: suspend () -> Unit,
         resolve: suspend (SongItem, Boolean) -> PlaybackResource?,
     ): Boolean =
         withContext(Dispatchers.IO) {
@@ -282,12 +293,14 @@ class SongDownloadManager(
             }
             val song = request.song
             var transferStarted = false
+            var pendingBackoffMs = 0L
             try {
                 val currentState = queuedRequests().firstOrNull { it.song.id == song.id }?.state
                 if (currentState == null || currentState == DownloadQueueState.CANCELLED || currentState == DownloadQueueState.PAUSED) {
                     return@withContext true
                 }
                 if (audioCacheManager.isDownloaded(song.id)) {
+                    consecutiveTransientFailures.set(0)
                     updateRequest(song.id) { it.copy(state = DownloadQueueState.COMPLETED, updatedAt = System.currentTimeMillis()) }
                     return@withContext true
                 }
@@ -296,6 +309,13 @@ class SongDownloadManager(
                 val downloadEngines =
                     buildList {
                         add(DownloadEngineAttempt("SABR") { resolveWithOptionalPrefetch(song, false, prefetchNext, resolve) })
+                        add(
+                            DownloadEngineAttempt("SABR (refresh)") {
+                                clearPrefetch(song.id)
+                                resetBackoff()
+                                resolve(song, true)
+                            },
+                        )
                         add(DownloadEngineAttempt("yt-dlp") { DownloadExtractionEngines.ytDlp(context, song) })
                         add(DownloadEngineAttempt("NewPipe") { DownloadExtractionEngines.newPipe(song) })
                         if (Settings.shared.cobaltDownloadsEnabled) {
@@ -336,6 +356,7 @@ class SongDownloadManager(
                     }
                 }
                 synchronized(queueLock) {
+                    consecutiveTransientFailures.set(0)
                     if (!task.control.isCancelled) {
                         updateRequestLocked(song.id) {
                             it.copy(
@@ -352,6 +373,7 @@ class SongDownloadManager(
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                val failureCode = downloadFailureCode(e)
                 synchronized(queueLock) {
                     if (!task.control.isCancelled) {
                         updateRequestLocked(song.id) {
@@ -359,7 +381,7 @@ class SongDownloadManager(
                                 state = DownloadQueueState.FAILED,
                                 updatedAt = System.currentTimeMillis(),
                                 attemptCount = it.attemptCount + 1,
-                                lastError = downloadFailureCode(e).name,
+                                lastError = failureCode.name,
                                 lastEngineError =
                                     (e as? DownloadEngineChainException)
                                         ?.failedEngines
@@ -369,6 +391,14 @@ class SongDownloadManager(
                                         ?: it.lastEngineError,
                             )
                         }
+                        val hasMoreQueued = readQueue().any { it.state == DownloadQueueState.QUEUED }
+                        if (
+                            hasMoreQueued &&
+                            failureCode != DownloadFailureCode.STORAGE_FULL &&
+                            failureCode != DownloadFailureCode.STORAGE_ACCESS
+                        ) {
+                            pendingBackoffMs = transientFailureBackoffMs(consecutiveTransientFailures.incrementAndGet())
+                        }
                     }
                     showAggregateNotification(force = true)
                     if (e is DownloadEngineChainException) {
@@ -376,7 +406,7 @@ class SongDownloadManager(
                             "download failed songId=%s engines=%s code=%s",
                             song.id,
                             e.failedEngines.joinToString(" -> ") { it.first },
-                            downloadFailureCode(e),
+                            failureCode,
                         )
                     } else {
                         Timber.tag(TAG).w(e, "download failed songId=%s", song.id)
@@ -404,6 +434,9 @@ class SongDownloadManager(
                     }
                 }
             }
+            if (pendingBackoffMs > 0L) {
+                delay(pendingBackoffMs)
+            }
             true
         }
 
@@ -412,9 +445,12 @@ class SongDownloadManager(
     fun retryFailed(songId: String?) =
         workerScope.launch {
             queueRestored.await()
+            consecutiveTransientFailures.set(0)
             synchronized(queueLock) {
+                clearPrefetch(songId)
                 writeQueue(retryDownloadQueue(readQueue(), songId))
             }
+            GlobalYouTubeRepository.streamResolver?.resetExtractionBackoff()
             persistence.flush()
             DownloadService.start(context)
         }
@@ -530,7 +566,7 @@ class SongDownloadManager(
         }
     }
 
-    private suspend fun resolveWithOptionalPrefetch(
+    internal suspend fun resolveWithOptionalPrefetch(
         song: SongItem,
         refresh: Boolean,
         usePrefetch: Boolean,
@@ -544,7 +580,6 @@ class SongDownloadManager(
                 if (prefetched?.resource != null && ageMs <= PREFETCH_TTL_MS) {
                     return prefetched.resource
                 }
-                return null
             }
         } else if (refresh) {
             prefetchedResources.remove(song.id)?.cancel()
@@ -739,7 +774,7 @@ class SongDownloadManager(
         private const val TAG = "SongDownloadManager"
         private const val NOTIFICATION_THROTTLE_MS = 750L
         private const val PROGRESS_UPDATE_THROTTLE_MS = 1_000L
-        private const val PREFETCH_LOOKAHEAD = 2
+        private const val PREFETCH_LOOKAHEAD = 1
         private const val MAX_PREFETCH_CACHE_ENTRIES = 6
         private const val PREFETCH_TTL_MS = 90_000L
         private var lastNotificationAt = 0L
@@ -915,6 +950,15 @@ internal fun downloadCompletionSummary(queue: List<DownloadRequest>): Pair<Int, 
 }
 
 internal enum class DownloadFailureCode { STORAGE_FULL, STORAGE_ACCESS, NETWORK, INCOMPLETE, OTHER }
+
+internal fun transientFailureBackoffMs(consecutiveFailures: Int): Long =
+    when {
+        consecutiveFailures < 2 -> 0L
+        consecutiveFailures == 2 -> 3_000L
+        consecutiveFailures == 3 -> 6_000L
+        consecutiveFailures == 4 -> 10_000L
+        else -> 15_000L
+    }
 
 internal fun safeDownloadEngineError(error: Throwable): String =
     error.message

@@ -380,6 +380,44 @@ class SongDownloadManagerTest {
             }
         }
 
+    @Test
+    fun failedPrefetchFallsBackToDirectResolveInsteadOfReturningNull() =
+        runBlocking {
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            val context = notificationContext()
+            val database = Room.inMemoryDatabaseBuilder(context, MusicDatabase::class.java).setDriver(AndroidSQLiteDriver()).build()
+            val audio = AudioCacheManager(context, database)
+            val manager = SongDownloadManager(context, audio, database)
+            val song = SongItem("prefetch-fallback", "Fallback Song", null, emptyList(), null)
+            val expected =
+                PlaybackResource(
+                    videoId = song.id,
+                    url = "https://example.com/audio.m4a",
+                    headers = emptyMap(),
+                    loudnessDb = null,
+                    expiresAt = null,
+                    clientName = "ANDROID",
+                    profileId = "test",
+                )
+            var calls = 0
+            try {
+                // Seed a failed prefetch entry via scheduleNextPrefetches/resolveWithOptionalPrefetch behavior:
+                // When usePrefetch=true and no valid prefetched resource exists, resolve() must still be invoked.
+                val resolved =
+                    manager.resolveWithOptionalPrefetch(song, refresh = false, usePrefetch = true) { _, refresh ->
+                        calls++
+                        assertFalse(refresh)
+                        expected
+                    }
+                assertEquals(expected, resolved)
+                assertEquals(1, calls)
+            } finally {
+                manager.flushQueue()
+                database.close()
+                Settings.replaceSharedForTest(null)
+            }
+        }
+
     private fun notificationContext() =
         object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             @Suppress("DEPRECATION")

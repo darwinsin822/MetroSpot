@@ -22,9 +22,13 @@ import org.schabi.newpipe.extractor.downloader.Response as ExtractorResponse
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -33,11 +37,13 @@ import kotlinx.coroutines.withContext
  */
 internal object DownloadExtractionEngines {
     private val initLock = Any()
+    private val attemptSequence = AtomicLong(0L)
+    private val fallbackSemaphore = Semaphore(1)
     @Volatile private var newPipeInitialized = false
     @Volatile private var ytDlpInitialized = false
     private val client =
         OkHttpClient.Builder()
-            .retryOnConnectionFailure(false)
+            .retryOnConnectionFailure(true)
             .callTimeout(45, TimeUnit.SECONDS)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
@@ -47,63 +53,72 @@ internal object DownloadExtractionEngines {
         context: Context,
         song: SongItem,
     ): PlaybackResource =
-        withContext(Dispatchers.IO) {
-            val videoUrl = youtubeUrl(song.id)
-            ensureYtDlpInitialized(context)
-            val taskId = "metrospot-download-${song.id}"
-            val request =
-                YtDlpRequest(videoUrl)
-                    .addOption("-f", "bestaudio[protocol^=http]/bestaudio")
-                    .addOption("-g")
-                    .addOption("--no-playlist")
-                    .addOption("--no-warnings")
-                    .addOption("--retries", "0")
-                    .addOption("--extractor-retries", "0")
-                    .addOption("--fragment-retries", "0")
-            val future =
+        fallbackSemaphore.withPermit {
+            withContext(Dispatchers.IO) {
+                val videoUrl = youtubeUrl(song.id)
+                ensureYtDlpInitialized(context)
+                val taskId = "metrospot-download-${song.id}-${attemptSequence.incrementAndGet()}"
+                val request =
+                    YtDlpRequest(videoUrl)
+                        .addOption("-f", "bestaudio[protocol^=http]/bestaudio")
+                        .addOption("-g")
+                        .addOption("--no-playlist")
+                        .addOption("--no-warnings")
+                        .addOption("--retries", "2")
+                        .addOption("--extractor-retries", "2")
+                        .addOption("--fragment-retries", "1")
+                val future =
+                    try {
+                        YtDlp.executeAsync(taskId, request, null)
+                    } catch (linkage: LinkageError) {
+                        throw IOException("yt-dlp native runtime is unavailable", linkage)
+                    }
                 try {
-                    YtDlp.executeAsync(taskId, request, null)
+                    val result = runInterruptible { future.get(YTDLP_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+                    check(result.isSuccess) { result.errorOutput.ifBlank { "yt-dlp extraction failed" } }
+                    result.output.lineSequence()
+                        .map(String::trim)
+                        .firstOrNull(::isHttpsUrl)
+                        ?.let { directResource(song.id, it, "yt-dlp") }
+                        ?: error("yt-dlp did not return an HTTPS audio URL")
+                } catch (timeout: TimeoutException) {
+                    YtDlp.requestCancel(taskId)
+                    future.cancel(true)
+                    throw IOException("yt-dlp extraction timed out", timeout)
+                } catch (cancelled: CancellationException) {
+                    YtDlp.requestCancel(taskId)
+                    future.cancel(true)
+                    throw cancelled
                 } catch (linkage: LinkageError) {
+                    YtDlp.requestCancel(taskId)
+                    future.cancel(true)
                     throw IOException("yt-dlp native runtime is unavailable", linkage)
                 }
-            try {
-                val result = runInterruptible { future.get() }
-                check(result.isSuccess) { result.errorOutput.ifBlank { "yt-dlp extraction failed" } }
-                result.output.lineSequence()
-                    .map(String::trim)
-                    .firstOrNull(::isHttpsUrl)
-                    ?.let { directResource(song.id, it, "yt-dlp") }
-                    ?: error("yt-dlp did not return an HTTPS audio URL")
-            } catch (cancelled: CancellationException) {
-                YtDlp.requestCancel(taskId)
-                future.cancel(true)
-                throw cancelled
-            } catch (linkage: LinkageError) {
-                YtDlp.requestCancel(taskId)
-                future.cancel(true)
-                throw IOException("yt-dlp native runtime is unavailable", linkage)
             }
         }
 
     suspend fun newPipe(song: SongItem): PlaybackResource =
-        withContext(Dispatchers.IO) {
-            ensureNewPipeInitialized()
-            val info = StreamInfo.getInfo(NewPipe.getService("YouTube"), youtubeUrl(song.id))
-            val audio =
-                info.audioStreams
-                    .asSequence()
-                    .filter { stream -> isHttpsUrl(stream.content) || isHttpsUrl(stream.url) }
-                    .maxByOrNull { it.averageBitrate }
-                    ?: error("NewPipe found no HTTPS audio stream")
-            val streamUrl =
-                audio.content?.takeIf(::isHttpsUrl)
-                    ?: audio.url?.takeIf(::isHttpsUrl)
-                    ?: error("NewPipe found no HTTPS audio stream")
-            directResource(song.id, streamUrl, "NewPipe")
+        fallbackSemaphore.withPermit {
+            withContext(Dispatchers.IO) {
+                ensureNewPipeInitialized()
+                val info = StreamInfo.getInfo(NewPipe.getService("YouTube"), youtubeUrl(song.id))
+                val audio =
+                    info.audioStreams
+                        .asSequence()
+                        .filter { stream -> isHttpsUrl(stream.content) || isHttpsUrl(stream.url) }
+                        .maxByOrNull { it.averageBitrate }
+                        ?: error("NewPipe found no HTTPS audio stream")
+                val streamUrl =
+                    audio.content?.takeIf(::isHttpsUrl)
+                        ?: audio.url?.takeIf(::isHttpsUrl)
+                        ?: error("NewPipe found no HTTPS audio stream")
+                directResource(song.id, streamUrl, "NewPipe")
+            }
         }
 
     suspend fun cobalt(song: SongItem): PlaybackResource =
-        withContext(Dispatchers.IO) {
+        fallbackSemaphore.withPermit {
+            withContext(Dispatchers.IO) {
             val payload =
                 JSONObject()
                     .put("url", youtubeUrl(song.id))
@@ -133,6 +148,7 @@ internal object DownloadExtractionEngines {
             val url = response.optString("url")
             check(isHttpsUrl(url)) { "Cobalt did not return an HTTPS audio URL" }
             directResource(song.id, url, "Cobalt")
+            }
         }
 
     private fun ensureYtDlpInitialized(context: Context) {
@@ -209,6 +225,7 @@ internal object DownloadExtractionEngines {
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
     private const val COBALT_API = "https://api.cobalt.tools/"
+    private const val YTDLP_TIMEOUT_SECONDS = 45L
 }
 
 internal data class DownloadEngineAttempt<T : Any>(

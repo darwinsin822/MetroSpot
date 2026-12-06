@@ -95,4 +95,15 @@ class DownloadEngineChainTest {
             assertEquals("storage denied", caught?.message)
             assertEquals(emptyList<String>(), called)
         }
+
+    @Test
+    fun transientFailureBackoffScalesBoundedlyAfterTwoFailures() {
+        assertEquals(0L, transientFailureBackoffMs(0))
+        assertEquals(0L, transientFailureBackoffMs(1))
+        assertEquals(3_000L, transientFailureBackoffMs(2))
+        assertEquals(6_000L, transientFailureBackoffMs(3))
+        assertEquals(10_000L, transientFailureBackoffMs(4))
+        assertEquals(15_000L, transientFailureBackoffMs(5))
+        assertEquals(15_000L, transientFailureBackoffMs(20))
+    }
 }
