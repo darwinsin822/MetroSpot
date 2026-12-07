@@ -418,6 +418,15 @@ class SongDownloadManagerTest {
             }
         }
 
+    @Test
+    fun shouldAutoRetryDownloadFailureOnlyForTransientErrorsWithinCap() {
+        assertTrue(shouldAutoRetryDownloadFailure(0, DownloadFailureCode.NETWORK))
+        assertTrue(shouldAutoRetryDownloadFailure(1, DownloadFailureCode.INCOMPLETE))
+        assertFalse(shouldAutoRetryDownloadFailure(SongDownloadManager.MAX_AUTOMATIC_RETRY_ATTEMPTS, DownloadFailureCode.NETWORK))
+        assertFalse(shouldAutoRetryDownloadFailure(0, DownloadFailureCode.STORAGE_FULL))
+        assertFalse(shouldAutoRetryDownloadFailure(0, DownloadFailureCode.STORAGE_ACCESS))
+    }
+
     private fun notificationContext() =
         object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             @Suppress("DEPRECATION")

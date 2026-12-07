@@ -376,19 +376,27 @@ class SongDownloadManager(
                 val failureCode = downloadFailureCode(e)
                 synchronized(queueLock) {
                     if (!task.control.isCancelled) {
+                        var queuedForAutoRetry = false
                         updateRequestLocked(song.id) {
+                            val nextAttemptCount = it.attemptCount + 1
+                            val autoRetry = shouldAutoRetryDownloadFailure(it.attemptCount, failureCode)
+                            queuedForAutoRetry = autoRetry
+                            val errorSummary =
+                                (e as? DownloadEngineChainException)
+                                    ?.failedEngines
+                                    ?.lastOrNull()
+                                    ?.second
+                                    ?.let(::safeDownloadEngineError)
+                                    ?: it.lastEngineError
                             it.copy(
-                                state = DownloadQueueState.FAILED,
+                                state = if (autoRetry) DownloadQueueState.QUEUED else DownloadQueueState.FAILED,
+                                enqueuedAt = if (autoRetry) System.currentTimeMillis() else it.enqueuedAt,
                                 updatedAt = System.currentTimeMillis(),
-                                attemptCount = it.attemptCount + 1,
+                                downloadedBytes = if (autoRetry) 0L else it.downloadedBytes,
+                                totalBytes = if (autoRetry) null else it.totalBytes,
+                                attemptCount = nextAttemptCount,
                                 lastError = failureCode.name,
-                                lastEngineError =
-                                    (e as? DownloadEngineChainException)
-                                        ?.failedEngines
-                                        ?.lastOrNull()
-                                        ?.second
-                                        ?.let(::safeDownloadEngineError)
-                                        ?: it.lastEngineError,
+                                lastEngineError = errorSummary,
                             )
                         }
                         val hasMoreQueued = readQueue().any { it.state == DownloadQueueState.QUEUED }
@@ -398,6 +406,9 @@ class SongDownloadManager(
                             failureCode != DownloadFailureCode.STORAGE_ACCESS
                         ) {
                             pendingBackoffMs = transientFailureBackoffMs(consecutiveTransientFailures.incrementAndGet())
+                        }
+                        if (queuedForAutoRetry) {
+                            Timber.tag(TAG).i("Auto-requeued download songId=%s after %s", song.id, failureCode)
                         }
                     }
                     showAggregateNotification(force = true)
@@ -588,6 +599,8 @@ class SongDownloadManager(
     }
 
     private fun scheduleNextPrefetches(resolve: suspend (SongItem, Boolean) -> PlaybackResource?) {
+        // Skip lookahead prefetching during transient failure streaks to avoid wasting YouTube extraction quota
+        if (consecutiveTransientFailures.get() > 0) return
         if (prefetchedResources.size >= MAX_PREFETCH_CACHE_ENTRIES) {
             val iterator = prefetchedResources.entries.iterator()
             while (iterator.hasNext() && prefetchedResources.size >= MAX_PREFETCH_CACHE_ENTRIES) {
@@ -777,6 +790,7 @@ class SongDownloadManager(
         private const val PREFETCH_LOOKAHEAD = 1
         private const val MAX_PREFETCH_CACHE_ENTRIES = 6
         private const val PREFETCH_TTL_MS = 90_000L
+        internal const val MAX_AUTOMATIC_RETRY_ATTEMPTS = 2
         private var lastNotificationAt = 0L
     }
 }
@@ -950,6 +964,14 @@ internal fun downloadCompletionSummary(queue: List<DownloadRequest>): Pair<Int, 
 }
 
 internal enum class DownloadFailureCode { STORAGE_FULL, STORAGE_ACCESS, NETWORK, INCOMPLETE, OTHER }
+
+internal fun shouldAutoRetryDownloadFailure(
+    currentAttemptCount: Int,
+    failureCode: DownloadFailureCode,
+): Boolean =
+    currentAttemptCount < SongDownloadManager.MAX_AUTOMATIC_RETRY_ATTEMPTS &&
+        failureCode != DownloadFailureCode.STORAGE_FULL &&
+        failureCode != DownloadFailureCode.STORAGE_ACCESS
 
 internal fun transientFailureBackoffMs(consecutiveFailures: Int): Long =
     when {

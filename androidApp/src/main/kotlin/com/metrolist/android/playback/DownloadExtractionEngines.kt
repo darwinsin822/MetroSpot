@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 internal object DownloadExtractionEngines {
     private val initLock = Any()
     private val attemptSequence = AtomicLong(0L)
-    private val fallbackSemaphore = Semaphore(1)
+    private val fallbackSemaphore = Semaphore(2)
     @Volatile private var newPipeInitialized = false
     @Volatile private var ytDlpInitialized = false
     private val client =
@@ -225,7 +225,7 @@ internal object DownloadExtractionEngines {
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
     private const val COBALT_API = "https://api.cobalt.tools/"
-    private const val YTDLP_TIMEOUT_SECONDS = 45L
+    private const val YTDLP_TIMEOUT_SECONDS = 25L
 }
 
 internal data class DownloadEngineAttempt<T : Any>(
