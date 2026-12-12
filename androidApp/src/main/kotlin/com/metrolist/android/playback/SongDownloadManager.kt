@@ -66,6 +66,9 @@ class SongDownloadManager(
     private val activeDownloads = ConcurrentHashMap<String, DownloadTask>()
     private val queueLock = Any()
     private var cancellationRevision = 0L
+    private var hasActiveDownloadBatch = false
+    private var lastCompletionSummary: Pair<Int, Int>? = null
+    private var pausedNotificationShown = false
     private val consecutiveTransientFailures = AtomicInteger(0)
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -226,10 +229,13 @@ class SongDownloadManager(
     internal suspend fun resetInterruptedDownloads() {
         queueRestored.await()
         synchronized(queueLock) {
+            val current = readQueue()
+            if (current.none { it.state == DownloadQueueState.RUNNING }) return
+            val now = System.currentTimeMillis()
             writeQueue(
-                readQueue().map {
+                current.map {
                     if (it.state == DownloadQueueState.RUNNING) {
-                        it.copy(state = DownloadQueueState.QUEUED, updatedAt = System.currentTimeMillis())
+                        it.copy(state = DownloadQueueState.QUEUED, updatedAt = now)
                     } else {
                         it
                     }
@@ -557,10 +563,17 @@ class SongDownloadManager(
     private fun writeQueue(requests: List<DownloadRequest>) {
         requestState.value = requests
         persistence.submit(requests)
+        if (requests.any { it.state.isRunnable }) {
+            hasActiveDownloadBatch = true
+        }
         updateCompletionNotification(requests)
-        if (requests.any { it.state == DownloadQueueState.PAUSED } && requests.none { it.state.isRunnable }) {
-            notify(PAUSED_NOTIFICATION_ID, aggregateNotification())
-        } else {
+        val shouldShowPaused =
+            requests.any { it.state == DownloadQueueState.PAUSED } && requests.none { it.state.isRunnable }
+        if (shouldShowPaused) {
+            pausedNotificationShown = true
+            notify(PAUSED_NOTIFICATION_ID, aggregateNotification(requests))
+        } else if (pausedNotificationShown) {
+            pausedNotificationShown = false
             NotificationManagerCompat.from(context).cancel(PAUSED_NOTIFICATION_ID)
         }
     }
@@ -638,8 +651,10 @@ class SongDownloadManager(
         }
     }
 
-    internal fun aggregateNotification(): Notification {
-        val requests = queuedRequests().filterNot { it.state == DownloadQueueState.CANCELLED }
+    internal fun aggregateNotification(
+        allRequests: List<DownloadRequest> = queuedRequests(),
+    ): Notification {
+        val requests = allRequests.filterNot { it.state == DownloadQueueState.CANCELLED }
         val completedCount = requests.count { it.state == DownloadQueueState.COMPLETED }
         val failedCount = requests.count { it.state == DownloadQueueState.FAILED }
         val runningRequests = requests.filter { it.state == DownloadQueueState.RUNNING }
@@ -697,15 +712,22 @@ class SongDownloadManager(
         val now = System.currentTimeMillis()
         if (!force && now - lastNotificationAt < NOTIFICATION_THROTTLE_MS) return
         lastNotificationAt = now
-        if (queuedRequests().any { it.state.isRunnable }) notify(NOTIFICATION_ID, aggregateNotification())
+        val requests = queuedRequests()
+        if (requests.any { it.state.isRunnable }) notify(NOTIFICATION_ID, aggregateNotification(requests))
     }
 
     private fun updateCompletionNotification(requests: List<DownloadRequest>) {
         val summary = downloadCompletionSummary(requests)
         if (summary == null) {
-            NotificationManagerCompat.from(context).cancel(COMPLETION_NOTIFICATION_ID)
+            if (lastCompletionSummary != null) {
+                lastCompletionSummary = null
+                NotificationManagerCompat.from(context).cancel(COMPLETION_NOTIFICATION_ID)
+            }
             return
         }
+        if (!hasActiveDownloadBatch || summary == lastCompletionSummary) return
+        hasActiveDownloadBatch = false
+        lastCompletionSummary = summary
         val (completedCount, failedCount) = summary
         notify(
             COMPLETION_NOTIFICATION_ID,
@@ -782,7 +804,7 @@ class SongDownloadManager(
         const val ACTION_RESUME_ALL = "com.metrolist.android.action.DOWNLOAD_RESUME_ALL"
         const val ACTION_CANCEL_ALL = "com.metrolist.android.action.DOWNLOAD_CANCEL_ALL"
         const val NOTIFICATION_ID = 19_999
-        private const val COMPLETION_NOTIFICATION_ID = 20_000
+        internal const val COMPLETION_NOTIFICATION_ID = 20_000
         internal const val PAUSED_NOTIFICATION_ID = 20_001
         private const val TAG = "SongDownloadManager"
         private const val NOTIFICATION_THROTTLE_MS = 750L
@@ -957,10 +979,16 @@ internal val DownloadQueueState.isTerminal: Boolean
 internal fun Iterable<DownloadQueueState>.isTerminalBatch(): Boolean = any() && all { it.isTerminal }
 
 internal fun downloadCompletionSummary(queue: List<DownloadRequest>): Pair<Int, Int>? {
-    val requests = queue.filterNot { it.state == DownloadQueueState.CANCELLED }
-    if (!requests.map { it.state }.isTerminalBatch()) return null
-    val completed = requests.count { it.state == DownloadQueueState.COMPLETED }
-    return completed to (requests.size - completed)
+    var total = 0
+    var completed = 0
+    for (request in queue) {
+        if (request.state == DownloadQueueState.CANCELLED) continue
+        if (!request.state.isTerminal) return null
+        total++
+        if (request.state == DownloadQueueState.COMPLETED) completed++
+    }
+    if (total == 0) return null
+    return completed to (total - completed)
 }
 
 internal enum class DownloadFailureCode { STORAGE_FULL, STORAGE_ACCESS, NETWORK, INCOMPLETE, OTHER }

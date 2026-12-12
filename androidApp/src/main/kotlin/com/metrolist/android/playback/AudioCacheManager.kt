@@ -132,12 +132,14 @@ internal fun moveAudioToDirectory(
     }
 }
 
+private val SANITIZE_FILE_REGEX = Regex("""[\\/:*?\"<>|\p{Cc}]""")
+
 internal fun downloadFileBaseName(song: SongItem): String {
     val artist = song.artists.joinToString(", ") { it.name }.trim()
     return listOf(artist, song.title.trim())
         .filter(String::isNotBlank)
         .joinToString(" - ")
-        .replace(Regex("""[\\/:*?\"<>|\p{Cc}]"""), "_")
+        .replace(SANITIZE_FILE_REGEX, "_")
         .trim(' ', '.')
         .take(120)
         .ifBlank { song.id }
@@ -559,9 +561,8 @@ class AudioCacheManager(
             directories
                 .flatMap { it.listFiles().orEmpty().toList() }
                 .map { file ->
-                    if (!file.isFile || file.name == ".nomedia" || file.canonicalFile in indexed ||
-                        file.canonicalFile in activeAudioFiles
-                    ) {
+                    val canonical = if (file.isFile && file.name != ".nomedia") file.canonicalFile else null
+                    if (canonical == null || canonical in indexed || canonical in activeAudioFiles) {
                         true
                     } else {
                         val deleted = file.delete()
@@ -780,7 +781,7 @@ class AudioCacheManager(
                         }
                     if (alreadyMigrated) return@forEach
 
-                    val safeId = entry.songId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val safeId = entry.songId.replace(SAFE_ID_REGEX, "_")
                     val tempDir = File(context.cacheDir, "download-export").also(File::mkdirs)
                     val copiedFile = File(tempDir, "$safeId.migrate.tmp")
                     try {
@@ -806,7 +807,7 @@ class AudioCacheManager(
                             listOf(entry.artist, entry.title)
                                 .filter(String::isNotBlank)
                                 .joinToString(" - ")
-                                .replace(Regex("""[\\/:*?\"<>|\p{Cc}]"""), "_")
+                                .replace(SANITIZE_FILE_REGEX, "_")
                                 .trim(' ', '.')
                                 .take(120)
                                 .ifBlank { safeId }
@@ -1301,6 +1302,7 @@ class AudioCacheManager(
                         val channel = output.channel
                         body.byteStream().use { input ->
                             val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                            val byteBuffer = ByteBuffer.wrap(buffer)
                             var writeOffset = start
                             var lastProgressBytes = downloadedBytes.get()
                             var chunkBytes = 0L
@@ -1318,7 +1320,8 @@ class AudioCacheManager(
                                 if (read == -1) break
                                 check(chunkBytes + read <= expectedBytes) { "Range response exceeded requested size" }
                                 spaceBudget.beforeWrite(read)
-                                val byteBuffer = ByteBuffer.wrap(buffer, 0, read)
+                                byteBuffer.clear()
+                                byteBuffer.limit(read)
                                 while (byteBuffer.hasRemaining()) {
                                     writeOffset += channel.write(byteBuffer, writeOffset)
                                 }
@@ -1398,7 +1401,12 @@ class AudioCacheManager(
         database.dao().cachedAudioByLastAccessed(KIND_CACHE).forEach { candidate ->
             if (currentSize + reservedBytes <= maxBytes) return
             val remove: suspend () -> Unit = {
-                val entry = database.dao().cachedAudio(candidate.songId)?.takeIf { it.kind == KIND_CACHE }
+                val entry =
+                    if (storageLocked) {
+                        candidate.takeIf { it.kind == KIND_CACHE }
+                    } else {
+                        database.dao().cachedAudio(candidate.songId)?.takeIf { it.kind == KIND_CACHE }
+                    }
                 if (entry != null && deleteEntry(entry)) currentSize -= entry.fileSize
             }
             if (storageLocked) remove() else storageLock.song(candidate.songId) { remove() }
@@ -1710,6 +1718,7 @@ class AudioCacheManager(
         private const val LEGACY_PLAYER_DIRECTORY = "exoplayer"
         private const val LEGACY_IMPORT_COMPLETE = "legacy-audio-import-v2.complete"
         private val CONTENT_RANGE = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)")
+        private val SAFE_ID_REGEX = Regex("[^A-Za-z0-9._-]")
         private const val TAG = "AudioCacheManager"
     }
 }

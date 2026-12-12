@@ -60,7 +60,7 @@ internal object DownloadExtractionEngines {
                 val taskId = "metrospot-download-${song.id}-${attemptSequence.incrementAndGet()}"
                 val request =
                     YtDlpRequest(videoUrl)
-                        .addOption("-f", "bestaudio[protocol^=http]/bestaudio")
+                        .addOption("-f", "bestaudio[protocol^=http]")
                         .addOption("-g")
                         .addOption("--no-playlist")
                         .addOption("--no-warnings")

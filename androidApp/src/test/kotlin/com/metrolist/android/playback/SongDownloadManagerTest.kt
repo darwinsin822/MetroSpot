@@ -427,6 +427,121 @@ class SongDownloadManagerTest {
         assertFalse(shouldAutoRetryDownloadFailure(0, DownloadFailureCode.STORAGE_ACCESS))
     }
 
+    @Test
+    fun restoringPersistedFailedQueueNeverPostsCompletionNotification() =
+        runBlocking {
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            val context = notificationContext()
+            val notifications = context.getSystemService(NotificationManager::class.java)
+            val shadowNotifications = shadowOf(notifications)
+            val database = Room.inMemoryDatabaseBuilder(context, MusicDatabase::class.java).setDriver(AndroidSQLiteDriver()).build()
+            val song = SongItem("failed-1", "Failed", null, emptyList(), null)
+            Settings.shared.downloadQueueJson =
+                Json.encodeToString(
+                    listOf(
+                        DownloadRequest(
+                            song,
+                            DownloadQueueState.FAILED,
+                            enqueuedAt = 1L,
+                            attemptCount = SongDownloadManager.MAX_AUTOMATIC_RETRY_ATTEMPTS,
+                        ),
+                    ),
+                )
+            val manager = SongDownloadManager(context, AudioCacheManager(context, database), database)
+            try {
+                manager.flushQueue()
+                assertFalse(manager.hasRunnableDownloads())
+                manager.resetInterruptedDownloads()
+                manager.flushQueue()
+                manager.syncTrackedPlaylists()
+                assertFalse(manager.processNext())
+                assertNull(shadowNotifications.getNotification(SongDownloadManager.COMPLETION_NOTIFICATION_ID))
+                assertEquals(DownloadQueueState.FAILED, manager.queuedRequests().single().state)
+            } finally {
+                manager.flushQueue()
+                notifications.cancelAll()
+                database.close()
+                Settings.replaceSharedForTest(null)
+            }
+        }
+
+    @Test
+    fun completingActiveBatchPostsCompletionNotificationOnceAndDoesNotRepostOnRestart() =
+        runBlocking {
+            Settings.replaceSharedForTest(Settings(MapSettings()))
+            shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+            val context = notificationContext()
+            val notifications = context.getSystemService(NotificationManager::class.java)
+            val shadowNotifications = shadowOf(notifications)
+            val database = Room.inMemoryDatabaseBuilder(context, MusicDatabase::class.java).setDriver(AndroidSQLiteDriver()).build()
+            val audio = AudioCacheManager(context, database)
+            val songOk = SongItem("batch-ok", "OK", null, emptyList(), null)
+            val songFail = SongItem("batch-fail", "Fail", null, emptyList(), null)
+            val okFile = File(audio.downloadDirectory(), "batch-ok.opus").apply { writeBytes(ByteArray(2048)) }
+            database.dao().upsert(
+                CachedAudioEntity(
+                    songOk.id,
+                    songOk.title,
+                    "Artist",
+                    filePath = okFile.path,
+                    fileSize = okFile.length(),
+                    cachedAt = 1,
+                    lastAccessedAt = 1,
+                    cacheLocation = "INTERNAL",
+                    kind = KIND_DOWNLOAD,
+                ),
+            )
+            Settings.shared.downloadQueueJson =
+                Json.encodeToString(
+                    listOf(
+                        DownloadRequest(songOk, DownloadQueueState.QUEUED, enqueuedAt = 1L),
+                        DownloadRequest(
+                            songFail,
+                            DownloadQueueState.QUEUED,
+                            enqueuedAt = 2L,
+                            attemptCount = SongDownloadManager.MAX_AUTOMATIC_RETRY_ATTEMPTS,
+                        ),
+                    ),
+                )
+            val manager = SongDownloadManager(context, audio, database)
+            var restarted: SongDownloadManager? = null
+            try {
+                assertTrue(manager.processNext())
+                manager.flushQueue()
+                assertNull(shadowNotifications.getNotification(SongDownloadManager.COMPLETION_NOTIFICATION_ID))
+
+                assertTrue(manager.processNext { _, _ -> null })
+                manager.flushQueue()
+                assertNotNull(shadowNotifications.getNotification(SongDownloadManager.COMPLETION_NOTIFICATION_ID))
+
+                notifications.cancel(SongDownloadManager.COMPLETION_NOTIFICATION_ID)
+                assertNull(shadowNotifications.getNotification(SongDownloadManager.COMPLETION_NOTIFICATION_ID))
+
+                manager.queuedRequests()
+                assertFalse(manager.hasRunnableDownloads())
+                manager.resetInterruptedDownloads()
+                manager.syncTrackedPlaylists()
+                manager.flushQueue()
+                assertNull(shadowNotifications.getNotification(SongDownloadManager.COMPLETION_NOTIFICATION_ID))
+
+                restarted = SongDownloadManager(context, audio, database)
+                restarted.flushQueue()
+                restarted.resetInterruptedDownloads()
+                assertFalse(restarted.hasRunnableDownloads())
+                assertFalse(restarted.processNext())
+                restarted.flushQueue()
+                assertNull(shadowNotifications.getNotification(SongDownloadManager.COMPLETION_NOTIFICATION_ID))
+            } finally {
+                restarted?.flushQueue()
+                manager.flushQueue()
+                notifications.cancelAll()
+                okFile.delete()
+                database.close()
+                Settings.replaceSharedForTest(null)
+            }
+        }
+
     private fun notificationContext() =
         object : ContextWrapper(RuntimeEnvironment.getApplication()) {
             @Suppress("DEPRECATION")

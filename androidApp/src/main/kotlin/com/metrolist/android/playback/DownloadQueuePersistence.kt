@@ -16,6 +16,7 @@ internal class DownloadQueuePersistence(
     private val pending = AtomicReference<List<DownloadRequest>?>(null)
     private val changes = Channel<Unit>(Channel.CONFLATED)
     private val writer = Mutex()
+    private var lastWrittenSnapshot: List<DownloadRequest>? = null
 
     init {
         scope.launch {
@@ -40,8 +41,10 @@ internal class DownloadQueuePersistence(
     suspend fun flush() {
         writer.withLock {
             val snapshot = pending.getAndSet(null) ?: return
+            if (snapshot == lastWrittenSnapshot) return
             try {
                 write(snapshot)
+                lastWrittenSnapshot = snapshot
             } catch (e: Exception) {
                 pending.compareAndSet(null, snapshot)
                 throw e

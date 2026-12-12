@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,22 +91,23 @@ fun DownloadsScreen(onNavigateBack: () -> Unit) {
     val manager: SongDownloadManager = koinInject()
     val requests by manager.requests.collectAsStateWithLifecycle()
     val visible = remember(requests) { requests.pendingDownloads() }
+    val summary = remember(visible) { visible.summarize() }
     SettingsSubScreen(
         title = stringResource(Res.string.downloads),
         onNavigateBack = onNavigateBack,
         contentScrollable = false,
         actions = {
-            if (visible.any { it.state == DownloadQueueState.FAILED }) {
+            if (summary.failedCount > 0) {
                 IconButton(onClick = manager::retryFailed, shapes = IconButtonDefaults.shapes()) {
                     Icon(MetrolistIcons.Filled.Refresh, stringResource(Res.string.retry))
                 }
             }
-            if (visible.any { it.state.isRunnable }) {
+            if (summary.hasRunnable) {
                 IconButton(onClick = manager::pauseAll, shapes = IconButtonDefaults.shapes()) {
                     Icon(MetrolistIcons.Filled.Pause, stringResource(Res.string.download_pause_all))
                 }
             }
-            if (visible.any { it.state == DownloadQueueState.PAUSED }) {
+            if (summary.hasPaused) {
                 IconButton(onClick = manager::resumeAll, shapes = IconButtonDefaults.shapes()) {
                     Icon(MetrolistIcons.Filled.PlayArrow, stringResource(Res.string.download_resume_all))
                 }
@@ -120,8 +122,8 @@ fun DownloadsScreen(onNavigateBack: () -> Unit) {
         if (visible.isEmpty()) {
             DownloadsEmptyState()
         } else {
-            val failedCount = visible.count { it.state == DownloadQueueState.FAILED }
-            val waitingCount = visible.size - failedCount
+            val failedCount = summary.failedCount
+            val waitingCount = summary.waitingCount
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -240,8 +242,9 @@ internal fun DownloadQueuePanel(
     val requests by manager.requests.collectAsStateWithLifecycle()
     val pending = remember(requests) { requests.pendingDownloads() }
     if (pending.isEmpty()) return
-    val failedCount = pending.count { it.state == DownloadQueueState.FAILED }
-    val waitingCount = pending.size - failedCount
+    val summary = remember(pending) { pending.summarize() }
+    val failedCount = summary.failedCount
+    val waitingCount = summary.waitingCount
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.medium,
@@ -266,7 +269,9 @@ internal fun DownloadQueuePanel(
                 }
                 TextButton(onClick = onSeeAll, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.see_all)) }
             }
-            pending.take(PANEL_ROWS).forEach { DownloadQueueRow(it, manager) }
+            pending.take(PANEL_ROWS).forEach { request ->
+                key(request.song.id) { DownloadQueueRow(request, manager) }
+            }
             Row(Modifier.align(Alignment.End)) {
                 if (failedCount > 0) {
                     TextButton(
@@ -276,14 +281,14 @@ internal fun DownloadQueuePanel(
                     TextButton(onClick = manager::retryFailed, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.retry)) }
                 }
                 when {
-                    pending.any { it.state.isRunnable } -> {
+                    summary.hasRunnable -> {
                         TextButton(
                             onClick = manager::pauseAll,
                             shapes = ButtonDefaults.shapes(),
                         ) { Text(stringResource(Res.string.download_pause_all)) }
                     }
 
-                    pending.any { it.state == DownloadQueueState.PAUSED } -> {
+                    summary.hasPaused -> {
                         TextButton(
                             onClick = manager::resumeAll,
                             shapes = ButtonDefaults.shapes(),
@@ -304,6 +309,10 @@ private fun DownloadQueueRow(
     val context = LocalContext.current
     val songId = request.song.id
     val artistSubtitle = remember(request.song.artists) { request.song.artists.joinToString(", ") { it.name }.trim() }
+    val onPause = remember<() -> Unit>(songId, manager) { { manager.pause(songId) } }
+    val onResume = remember<() -> Unit>(songId, manager) { { manager.resume(songId) } }
+    val onRetry = remember<() -> Unit>(songId, manager) { { manager.retryFailed(songId) } }
+    val onCancel = remember<() -> Unit>(request.song, manager) { { manager.cancel(request.song) } }
     Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -312,7 +321,7 @@ private fun DownloadQueueRow(
             modifier =
                 Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(ThumbnailShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
@@ -429,30 +438,58 @@ private fun DownloadQueueRow(
         }
         when (request.state) {
             DownloadQueueState.RUNNING, DownloadQueueState.QUEUED -> {
-                IconButton(onClick = { manager.pause(songId) }, shapes = IconButtonDefaults.shapes()) {
+                IconButton(onClick = onPause, shapes = IconButtonDefaults.shapes()) {
                     Icon(MetrolistIcons.Filled.Pause, stringResource(Res.string.pause))
                 }
             }
 
             DownloadQueueState.PAUSED -> {
-                IconButton(onClick = { manager.resume(songId) }, shapes = IconButtonDefaults.shapes()) {
+                IconButton(onClick = onResume, shapes = IconButtonDefaults.shapes()) {
                     Icon(MetrolistIcons.Filled.PlayArrow, stringResource(Res.string.continue_action))
                 }
             }
 
             else -> {
-                IconButton(onClick = { manager.retryFailed(songId) }, shapes = IconButtonDefaults.shapes()) {
+                IconButton(onClick = onRetry, shapes = IconButtonDefaults.shapes()) {
                     Icon(MetrolistIcons.Filled.Refresh, stringResource(Res.string.retry))
                 }
             }
         }
-        IconButton(onClick = { manager.cancel(request.song) }, shapes = IconButtonDefaults.shapes()) {
+        IconButton(onClick = onCancel, shapes = IconButtonDefaults.shapes()) {
             Icon(MetrolistIcons.Default.Close, stringResource(Res.string.remove))
         }
     }
 }
 
 private const val PANEL_ROWS = 3
+private val ThumbnailShape = RoundedCornerShape(10.dp)
+
+private data class DownloadQueueSummary(
+    val failedCount: Int,
+    val waitingCount: Int,
+    val hasRunnable: Boolean,
+    val hasPaused: Boolean,
+)
+
+private fun List<DownloadRequest>.summarize(): DownloadQueueSummary {
+    var failed = 0
+    var runnable = false
+    var paused = false
+    for (request in this) {
+        when (request.state) {
+            DownloadQueueState.FAILED -> failed++
+            DownloadQueueState.QUEUED, DownloadQueueState.RUNNING -> runnable = true
+            DownloadQueueState.PAUSED -> paused = true
+            else -> Unit
+        }
+    }
+    return DownloadQueueSummary(
+        failedCount = failed,
+        waitingCount = size - failed,
+        hasRunnable = runnable,
+        hasPaused = paused,
+    )
+}
 
 private fun List<DownloadRequest>.pendingDownloads(): List<DownloadRequest> =
     filter { it.state != DownloadQueueState.CANCELLED && it.state != DownloadQueueState.COMPLETED }
